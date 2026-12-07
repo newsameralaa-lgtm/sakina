@@ -1,8 +1,11 @@
 /* Sakina (سكينة) — Service Worker
    Cache-first app shell + data (full offline after first visit).
    version.json is checked network-first on every launch by the app;
-   when the version changes, the app asks this worker to update. */
-const CACHE_NAME = "sakina-v1";
+   when the version changes, the app asks this worker to update.
+   IMPORTANT: bump CACHE_NAME on EVERY release. The byte change in this
+   file is what makes the browser install the new worker; without it the
+   old worker keeps serving the old cached shell forever. */
+const CACHE_NAME = "sakina-v1.1.2";
 const APP_SHELL = [
   "./",
   "./index.html",
