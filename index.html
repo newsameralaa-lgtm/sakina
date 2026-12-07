@@ -3,14 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#104237">
+<meta name="theme-color" content="#fdf0de">
 <meta name="description" content="سكينة — أذكار الصباح والمساء من حصن المسلم، مع سبحة ومواقيت الصلاة والقبلة والقرآن الكريم.">
 <title>سكينة — أذكار الصباح والمساء</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="سكينة">
 <link rel="stylesheet" href="./css/style.css">
 </head>
@@ -153,10 +153,10 @@
 
 <!-- ============ QURAN ============ -->
 <section class="view" id="view-quran">
-  <h2>القرآن الكريم <small>المصحف كاملًا — يعمل دون إنترنت</small></h2>
+  <h2>القرآن الكريم <small>المصحف كاملًا — ابحث باسم السورة أو بأي كلمة</small></h2>
   <div id="quran-continue"></div>
   <div class="search-box">
-    <input type="search" id="quran-search" placeholder="ابحث عن سورة..." aria-label="بحث في السور">
+    <input type="search" id="quran-search" placeholder="ابحث عن سورة أو كلمة داخل الآيات..." aria-label="بحث في السور">
   </div>
   <div id="surah-list"></div>
 </section>
@@ -164,7 +164,8 @@
 <!-- ============ SURAH READER ============ -->
 <section class="view" id="view-surah">
   <h2 id="surah-title">— <small id="surah-meta"></small></h2>
-  <div class="card">
+  <div class="card mushaf-page">
+    <div class="surah-head" id="surah-head-name">—</div>
     <div class="basmala" id="surah-basmala">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</div>
     <div class="ayah" id="surah-ayahs"></div>
   </div>
@@ -221,7 +222,7 @@
       <option value="light">فاتح</option>
       <option value="dark">داكن</option>
       <option value="dawn">فجر (ذهبي)</option>
-      <option value="evening">مساء (كحلي)</option>
+      <option value="evening">مساء (موف فاتح)</option>
     </select>
   </div>
   <div class="set-row">
