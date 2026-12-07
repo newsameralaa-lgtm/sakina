@@ -76,18 +76,47 @@ function hijriDate() {
 
 /* ---------------- router ---------------- */
 const NAV_VIEWS = ["home", "categories", "tasbih", "quran", "prayer"];
-function showView(name) {
+let currentView = "home";
+function showView(name, push = true) {
   $$(".view").forEach((v) => v.classList.remove("active"));
   const el = $("#view-" + name);
   if (el) el.classList.add("active");
   $$("nav.bottom button").forEach((b) => b.classList.toggle("active", b.dataset.goto === name));
   window.scrollTo({ top: 0 });
+  currentView = name;
+  if (push) { try { history.pushState({ view: name }, ""); } catch {} }
   if (name === "quran") renderSurahList();
   if (name === "prayer") renderPrayer();
   if (name === "favorites") renderFavorites();
   if (name === "tasbih") renderTasbih();
   if (name === "home") renderHome();
 }
+/* Back button: return to the previous screen inside the app.
+   On Home, show the dua + exit confirmation instead of leaving. */
+let exitArmed = false;
+function showExitDua() { $("#exit-dua").classList.remove("hidden"); }
+function hideExitDua() { $("#exit-dua").classList.add("hidden"); }
+window.addEventListener("popstate", (e) => {
+  if (exitArmed) return; // user confirmed exit — let the browser leave
+  const j = $("#journey");
+  if (j && j.classList.contains("open")) { j.classList.remove("open"); J = null; renderHome(); }
+  const v = e.state && e.state.view;
+  if (v) { showView(v, false); return; }
+  try { history.pushState({ view: currentView }, ""); } catch {}
+  showExitDua();
+});
+$("#btn-exit-stay").addEventListener("click", hideExitDua);
+$("#btn-exit-confirm").addEventListener("click", () => {
+  exitArmed = true;
+  hideExitDua();
+  history.back();
+});
+/* Dua splash on open: auto-hide after a few seconds, or tap to continue */
+function hideDuaSplash() { const s = $("#dua-splash"); if (s) s.classList.add("hidden"); }
+$("#dua-splash").addEventListener("click", hideDuaSplash);
+setTimeout(hideDuaSplash, 3500);
+/* Guard entry so the first Back press fires popstate instead of exiting */
+try { history.pushState({ view: "home" }, ""); } catch {}
 document.addEventListener("click", (e) => {
   const g = e.target.closest("[data-goto]");
   if (g) { showView(g.dataset.goto); return; }
@@ -169,15 +198,15 @@ function renderDhikrNow() {
 $("#btn-dhikr-now-new").addEventListener("click", renderDhikrNow);
 
 /* ---------------- categories & search ---------------- */
-const GROUP_TITLES = { morning: "الصباح والمساء", waking: "الاستيقاظ والنوم", sleep: "الاستيقاظ والنوم", "after-prayer": "الصلاة والمسجد", mosque: "الصلاة والمسجد", home: "البيت والطعام والسفر", food: "البيت والطعام والسفر", travel: "البيت والطعام والسفر", distress: "الهم والكرب والاستخارة", istikhara: "الهم والكرب والاستخارة" };
+const GROUP_TITLES = { morning: "الصباح والمساء", evening: "الصباح والمساء", sleep: "الاستيقاظ والنوم", mosque: "الصلاة والمسجد", home: "البيت والطعام والسفر", food: "البيت والطعام والسفر", travel: "البيت والطعام والسفر", distress: "الهم والكرب والاستخارة", istikhara: "الهم والكرب والاستخارة", other: "أذكار متنوعة" };
 function renderCategories() {
   const wrap = $("#cat-list"); wrap.innerHTML = "";
   const groups = {};
   for (const c of AZKAR.categories) {
-    const g = GROUP_TITLES[c.group] || "جميع الأذكار";
+    const g = GROUP_TITLES[c.group] || "أذكار متنوعة";
     (groups[g] = groups[g] || []).push(c);
   }
-  const order = ["الصباح والمساء", "الاستيقاظ والنوم", "الصلاة والمسجد", "البيت والطعام والسفر", "الهم والكرب والاستخارة", "جميع الأذكار"];
+  const order = ["الصباح والمساء", "الاستيقاظ والنوم", "الصلاة والمسجد", "البيت والطعام والسفر", "الهم والكرب والاستخارة", "أذكار متنوعة"];
   for (const g of order) {
     if (!groups[g]) continue;
     const h = document.createElement("div");
@@ -208,7 +237,7 @@ $("#search-input").addEventListener("input", (e) => {
 /* ---------------- category view (list + journey) ---------------- */
 function openCategory(id) {
   currentCat = catById(id);
-  if (!currentCat) return;
+  if (!currentCat) { toast("هذا القسم غير متوفر حاليًا"); return; }
   listMode = false;
   $("#azkar-title").firstChild.textContent = currentCat.title + " ";
   $("#azkar-sub").textContent = currentCat.items.length + " ذكرًا — من حصن المسلم";
@@ -282,6 +311,7 @@ function startJourney(catId) {
   $("#journey-title").textContent = cat.title;
   $("#journey-tap").style.display = "";
   $("#journey").classList.add("open");
+  try { history.pushState({ view: currentView, journey: true }, ""); } catch {}
   renderJourney();
 }
 function renderJourney() {
