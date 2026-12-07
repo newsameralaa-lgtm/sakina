@@ -1,7 +1,7 @@
 /* Sakina (سكينة) — main app logic. Arabic-only, RTL, offline-first PWA. */
 import { PrayerTimes, Coordinates, CalculationMethod, Qibla } from "./adhan/Adhan.js";
 
-const APP_VERSION = "1.1.3";
+const APP_VERSION = "1.1.4";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const LS = {
@@ -10,6 +10,11 @@ const LS = {
 };
 const todayKey = () => new Date().toISOString().slice(0, 10);
 const stripTashkeel = (s) => s.replace(/[\u064B-\u0652\u0670]/g, "");
+/* search normalization: strip all diacritics/quranic marks + tatweel, unify alef/yeh/teh-marbuta */
+const normalizeSearch = (s) => stripTashkeel(s.replace(/و\u0670/g, "ا"))
+  .replace(/[\u0640\u0653-\u065F\u06D6-\u06ED]/g, "")
+  .replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه")
+  .replace(/[﴿﴾{}]/g, "").replace(/\s+/g, " ").trim();
 const fmtTime = (d) => d.toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit", hour12: true });
 const toast = (msg, ms = 3500) => {
   const t = $("#toast"); t.textContent = msg; t.classList.add("show");
@@ -552,6 +557,12 @@ $("#btn-loc").addEventListener("click", () => {
 
 /* ---------------- Quran ---------------- */
 let quranFilter = "";
+let QURAN_INDEX = null;
+function buildQuranIndex() {
+  if (QURAN_INDEX) return;
+  QURAN_INDEX = [];
+  for (const s of QURAN.surahs) s.ayahs.forEach((t, i) => QURAN_INDEX.push({ s: s.n, name: s.name, a: i + 1, n: normalizeSearch(t), t }));
+}
 function renderSurahList() {
   loadQuran().then(() => {
     const wrap = $("#surah-list"); wrap.innerHTML = "";
@@ -563,15 +574,39 @@ function renderSurahList() {
         <div class="btn-row"><button class="btn small" id="btn-continue">متابعة</button></div></div>`;
       $("#btn-continue").addEventListener("click", () => openSurah(bm.surah, bm.ayah));
     } else cont.innerHTML = "";
+    const q = normalizeSearch(quranFilter);
+    let surahCount = 0;
     for (const s of QURAN.surahs) {
       if (quranFilter && !stripTashkeel(s.name).includes(stripTashkeel(quranFilter)) && !String(s.n).includes(quranFilter)) continue;
+      surahCount++;
       const b = document.createElement("button");
       b.className = "surah-row";
       b.innerHTML = `<span class="num">${s.n}</span><b>${s.name}</b><span>${s.type} • ${s.ayahs.length} آية</span>`;
       b.addEventListener("click", () => openSurah(s.n));
       wrap.appendChild(b);
     }
-    if (!wrap.children.length) wrap.innerHTML = `<div class="empty">لا توجد سورة بهذا الاسم</div>`;
+    /* word search inside the ayahs */
+    let ayahHits = [];
+    if (q.length >= 2 && !/^\d+$/.test(q)) {
+      buildQuranIndex();
+      ayahHits = QURAN_INDEX.filter((e) => e.n.includes(q)).slice(0, 30);
+    }
+    if (ayahHits.length) {
+      const sub = document.createElement("div");
+      sub.className = "q-sub";
+      sub.textContent = "نتائج داخل الآيات" + (ayahHits.length === 30 ? " — أول 30 نتيجة" : "");
+      wrap.appendChild(sub);
+      for (const h of ayahHits) {
+        const b = document.createElement("button");
+        b.className = "ayah-hit";
+        const full = ornate(h.t);
+        const snippet = full.length > 140 ? full.slice(0, 140) + "…" : full;
+        b.innerHTML = `<div class="hit-meta">سورة ${h.name} • آية ${h.a.toLocaleString("ar-EG")}</div><div class="hit-text">${snippet}</div>`;
+        b.addEventListener("click", () => openSurah(h.s, h.a));
+        wrap.appendChild(b);
+      }
+    }
+    if (!surahCount && !ayahHits.length) wrap.innerHTML = `<div class="empty">لا توجد نتائج مطابقة — جرّب كلمة أخرى</div>`;
   });
 }
 $("#quran-search").addEventListener("input", (e) => { quranFilter = e.target.value.trim(); renderSurahList(); });
@@ -580,11 +615,12 @@ function openSurah(n, scrollAyah = 1) {
     const s = QURAN.surahs[n - 1];
     $("#surah-title").firstChild.textContent = "سورة " + s.name + " ";
     $("#surah-meta").textContent = s.type + " • " + s.ayahs.length + " آية";
+    $("#surah-head-name").textContent = "سورة " + s.name;
     $("#surah-basmala").style.display = (n === 1 || n === 9) ? "none" : "block";
     const box = $("#surah-ayahs"); box.innerHTML = "";
     s.ayahs.forEach((t, i) => {
       const span = document.createElement("span");
-      span.innerHTML = ornate(t) + ` <span class="an">${i + 1}</span> `;
+      span.innerHTML = ornate(t) + ` <span class="an">۝${(i + 1).toLocaleString("ar-EG")}</span> `;
       span.id = "ayah-" + (i + 1);
       box.appendChild(span);
     });
@@ -594,7 +630,10 @@ function openSurah(n, scrollAyah = 1) {
     $("#surah-next").onclick = () => openSurah(n + 1);
     $("#surah-bookmark").onclick = () => { LS.set("quran-bookmark", { surah: n, ayah: 1 }); toast("تم حفظ موضعك في سورة " + s.name); };
     showView("surah");
-    if (scrollAyah > 1) setTimeout(() => document.getElementById("ayah-" + scrollAyah)?.scrollIntoView({ block: "center" }), 150);
+    if (scrollAyah > 1) setTimeout(() => {
+      const el = document.getElementById("ayah-" + scrollAyah);
+      if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 2600); }
+    }, 150);
   });
 }
 $("#surah-back").addEventListener("click", () => showView("quran"));
