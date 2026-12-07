@@ -337,3 +337,34 @@ html[data-fs="small"] .journey-body .dhikr-text { font-size: 22px; }
 html[data-fs="large"] .dhikr-text { font-size: 25px; }
 html[data-fs="large"] .ayah { font-size: 26px; }
 html[data-fs="large"] .journey-body .dhikr-text { font-size: 30px; }
+
+/* ---------- dua splash (on open) ---------- */
+#dua-splash {
+  position: fixed; inset: 0; z-index: 200;
+  background: radial-gradient(circle at 50% 30%, var(--teal-soft), var(--teal-deep));
+  display: flex; align-items: center; justify-content: center; padding: 24px;
+}
+.dua-splash-card { text-align: center; color: #f6f1e3; max-width: 420px; }
+.dua-splash-logo {
+  font-family: var(--font-dhikr); font-size: 56px; font-weight: 700;
+  color: var(--gold-soft); line-height: 1.2; margin-bottom: 18px;
+}
+.dua-splash-text { font-size: 22px; font-weight: 700; line-height: 1.9; }
+.dua-splash-sub { font-size: 15px; color: #d8e2d9; margin-top: 8px; line-height: 1.9; }
+.dua-splash-hint { font-size: 13px; color: #9db3a8; margin-top: 28px; }
+
+/* ---------- exit dua dialog (on close) ---------- */
+#exit-dua {
+  position: fixed; inset: 0; z-index: 150;
+  background: rgba(11, 31, 28, 0.6);
+  display: flex; align-items: center; justify-content: center; padding: 24px;
+}
+.exit-card {
+  background: var(--surface); color: var(--ink);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+  padding: 24px 20px; max-width: 420px; width: 100%; text-align: center;
+  border: 1px solid var(--border);
+}
+.exit-title { font-size: 17px; font-weight: 700; color: var(--gold); margin-bottom: 10px; }
+.exit-text { font-size: 19px; font-weight: 700; line-height: 1.9; }
+.exit-sub { font-size: 14px; color: var(--muted); margin-top: 6px; line-height: 1.9; }
