@@ -1,0 +1,92 @@
+/* Sakina (سكينة) — Service Worker
+   Cache-first app shell + data (full offline after first visit).
+   version.json is checked network-first on every launch by the app;
+   when the version changes, the app asks this worker to update. */
+const CACHE_NAME = "sakina-v1";
+const APP_SHELL = [
+  "./",
+  "./index.html",
+  "./manifest.webmanifest",
+  "./css/style.css",
+  "./js/app.js",
+  "./js/data/azkar.json",
+  "./js/data/quran.json",
+  "./fonts/Amiri-400.woff2",
+  "./fonts/Amiri-700.woff2",
+  "./fonts/Cairo-400.woff2",
+  "./icons/icon-192.png",
+  "./icons/icon-512.png",
+  "./icons/icon-maskable-512.png",
+  "./js/adhan/Adhan.js",
+  "./js/adhan/Astronomical.js",
+  "./js/adhan/CalculationMethod.js",
+  "./js/adhan/CalculationParameters.js",
+  "./js/adhan/Coordinates.js",
+  "./js/adhan/DateUtils.js",
+  "./js/adhan/HighLatitudeRule.js",
+  "./js/adhan/Madhab.js",
+  "./js/adhan/MathUtils.js",
+  "./js/adhan/PolarCircleResolution.js",
+  "./js/adhan/Prayer.js",
+  "./js/adhan/PrayerTimes.js",
+  "./js/adhan/Qibla.js",
+  "./js/adhan/Rounding.js",
+  "./js/adhan/Shafaq.js",
+  "./js/adhan/SolarCoordinates.js",
+  "./js/adhan/SolarTime.js",
+  "./js/adhan/SunnahTimes.js",
+  "./js/adhan/TimeComponents.js",
+  "./js/adhan/TypeUtils.js"
+];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    ).then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
+});
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  // version.json: always try the network first (it drives auto-updates)
+  if (url.pathname.endsWith("version.json")) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+          return res;
+        })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
+  // Same-origin: cache-first, then network (and cache the fresh copy)
+  if (url.origin === self.location.origin) {
+    event.respondWith(
+      caches.match(req).then((cached) => {
+        if (cached) return cached;
+        return fetch(req).then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+          }
+          return res;
+        });
+      })
+    );
+  }
+});

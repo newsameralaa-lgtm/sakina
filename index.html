@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#104237">
+<meta name="description" content="سكينة — أذكار الصباح والمساء من حصن المسلم، مع سبحة ومواقيت الصلاة والقبلة والقرآن الكريم.">
+<title>سكينة — أذكار الصباح والمساء</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="./icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="سكينة">
+<link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+<div id="app">
+
+<header class="app-header">
+  <div class="row">
+    <div class="brand">
+      <div class="mark">س</div>
+      <div>
+        <h1>سكينة</h1>
+        <small>أذكار الصباح والمساء • حصن المسلم</small>
+      </div>
+    </div>
+    <div class="hijri" id="hijri-date">—</div>
+    <button class="icon-btn" id="btn-settings" aria-label="الإعدادات">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </button>
+  </div>
+</header>
+
+<div id="install-bar">
+  <div class="txt"><b>أضِف سكينة إلى شاشتك الرئيسية</b>يفتح مثل أي تطبيق، ويعمل دون إنترنت.</div>
+  <button class="btn gold small" id="btn-install">تثبيت</button>
+  <button class="mini-btn" id="btn-install-close" aria-label="إغلاق">✕</button>
+</div>
+
+<!-- ============ HOME ============ -->
+<section class="view active" id="view-home">
+  <div class="hero" id="hero">
+    <div class="kicker" id="hero-kicker">السلام عليكم ورحمة الله</div>
+    <h2 id="hero-title">وردك اليوم</h2>
+    <p id="hero-sub">ابدأ يومك بذكر الله</p>
+    <div class="next-prayer" id="hero-prayer">—</div>
+  </div>
+
+  <div class="section-title">ورد اليوم</div>
+  <div class="card">
+    <div class="ring-wrap" style="margin-bottom:12px">
+      <div class="ring" id="ring-morning">
+        <svg width="64" height="64"><circle class="ring-bg" cx="32" cy="32" r="26" fill="none" stroke-width="6"/><circle class="ring-fg" cx="32" cy="32" r="26" fill="none" stroke-width="6" stroke-dasharray="163.3" stroke-dashoffset="163.3"/></svg>
+        <div class="ring-txt" id="ring-morning-txt">0%</div>
+      </div>
+      <div style="flex:1">
+        <b>أذكار الصباح</b>
+        <div style="font-size:13px;color:var(--muted)" id="morning-status">لم تبدأ بعد</div>
+      </div>
+      <button class="btn small" data-open-cat="morning">ابدأ الورد</button>
+    </div>
+    <div class="ring-wrap">
+      <div class="ring" id="ring-evening">
+        <svg width="64" height="64"><circle class="ring-bg" cx="32" cy="32" r="26" fill="none" stroke-width="6"/><circle class="ring-fg" cx="32" cy="32" r="26" fill="none" stroke-width="6" stroke-dasharray="163.3" stroke-dashoffset="163.3"/></svg>
+        <div class="ring-txt" id="ring-evening-txt">0%</div>
+      </div>
+      <div style="flex:1">
+        <b>أذكار المساء</b>
+        <div style="font-size:13px;color:var(--muted)" id="evening-status">لم تبدأ بعد</div>
+      </div>
+      <button class="btn small" data-open-cat="evening">ابدأ الورد</button>
+    </div>
+  </div>
+
+  <div class="section-title">أقسام سريعة</div>
+  <div class="grid2">
+    <button class="tile" data-open-cat="sleep">
+      <span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></span>
+      <b>أذكار النوم</b><span>قبل نومك</span>
+    </button>
+    <button class="tile" data-open-cat="after-prayer">
+      <span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="6"/></svg></span>
+      <b>بعد الصلاة</b><span>أذكار بعد السلام</span>
+    </button>
+    <button class="tile" data-open-cat="waking">
+      <span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span>
+      <b>عند الاستيقاظ</b><span>أول ما تصحى</span>
+    </button>
+    <button class="tile" data-goto="tasbih">
+      <span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg></span>
+      <b>السبحة</b><span id="tasbih-today-home">تسبيح اليوم: 0</span>
+    </button>
+  </div>
+
+  <div class="section-title">ذكر الآن</div>
+  <div class="card" id="dhikr-now">
+    <div class="dhikr-text" id="dhikr-now-text" style="font-size:19px">سُبْحَانَ اللَّهِ وَبِحَمْدِهِ</div>
+    <div style="text-align:center;font-size:13px;color:var(--muted);margin-top:8px" id="dhikr-now-note">من قالها مائة مرة حُطَّت خطاياه وإن كانت مثل زبد البحر</div>
+    <div class="btn-row"><button class="btn ghost" id="btn-dhikr-now-new">ذكر آخر</button></div>
+  </div>
+</section>
+
+<!-- ============ AZKAR CATEGORY ============ -->
+<section class="view" id="view-azkar">
+  <h2 id="azkar-title">الأذكار <small id="azkar-sub"></small></h2>
+  <div class="btn-row" style="margin:0 0 14px">
+    <button class="btn gold" id="btn-journey">ابدأ الورد خطوة بخطوة</button>
+    <button class="btn ghost" id="btn-list-mode">عرض القائمة</button>
+  </div>
+  <div id="azkar-list"></div>
+</section>
+
+<!-- ============ ALL CATEGORIES ============ -->
+<section class="view" id="view-categories">
+  <h2>جميع الأذكار <small>حصن المسلم كاملًا — ابحث أو تصفح</small></h2>
+  <div class="search-box">
+    <input type="search" id="search-input" placeholder="ابحث عن ذكر أو دعاء..." aria-label="بحث">
+  </div>
+  <div id="search-results" class="hidden"></div>
+  <div id="cat-list"></div>
+</section>
+
+<!-- ============ TASBIH ============ -->
+<section class="view" id="view-tasbih">
+  <h2>السبحة <small>اضغط في أي مكان على الدائرة للعدّ</small></h2>
+  <div class="tasbih-wrap">
+    <div class="tasbih-dhikrs" id="tasbih-dhikrs"></div>
+    <button class="tasbih-btn" id="tasbih-btn" aria-label="سبّح">
+      <span class="count" id="tasbih-count">0</span>
+      <span class="label" id="tasbih-label">سُبْحَانَ اللهِ</span>
+    </button>
+    <div style="font-size:14px;color:var(--muted)" id="tasbih-cycle">الدورة: 0 • الهدف: 33</div>
+    <div class="tasbih-targets" id="tasbih-targets">
+      <button class="chip active" data-target="33">33</button>
+      <button class="chip" data-target="100">100</button>
+      <button class="chip" data-target="500">500</button>
+      <button class="chip" data-target="1000">1000</button>
+      <button class="chip" data-target="0">مفتوح</button>
+    </div>
+    <div class="btn-row">
+      <button class="btn ghost" id="tasbih-reset">تصفير العدّاد</button>
+      <button class="btn ghost" id="tasbih-reset-day">تصفير اليوم</button>
+    </div>
+    <div class="tasbih-stats">
+      <div class="stat"><b id="stat-today">0</b><span>تسبيح اليوم</span></div>
+      <div class="stat"><b id="stat-streak">0 يوم</b><span>سلسلة الأيام</span></div>
+      <div class="stat"><b id="stat-total">0</b><span>المجموع الكلي</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ QURAN ============ -->
+<section class="view" id="view-quran">
+  <h2>القرآن الكريم <small>المصحف كاملًا — يعمل دون إنترنت</small></h2>
+  <div id="quran-continue"></div>
+  <div class="search-box">
+    <input type="search" id="quran-search" placeholder="ابحث عن سورة..." aria-label="بحث في السور">
+  </div>
+  <div id="surah-list"></div>
+</section>
+
+<!-- ============ SURAH READER ============ -->
+<section class="view" id="view-surah">
+  <h2 id="surah-title">— <small id="surah-meta"></small></h2>
+  <div class="card">
+    <div class="basmala" id="surah-basmala">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</div>
+    <div class="ayah" id="surah-ayahs"></div>
+  </div>
+  <div class="btn-row">
+    <button class="btn ghost" id="surah-prev">السورة السابقة</button>
+    <button class="btn ghost" id="surah-next">السورة التالية</button>
+  </div>
+  <div class="btn-row">
+    <button class="btn" id="surah-bookmark">حفظ موضعي</button>
+    <button class="btn ghost" id="surah-back">فهرس السور</button>
+  </div>
+</section>
+
+<!-- ============ PRAYER ============ -->
+<section class="view" id="view-prayer">
+  <h2>مواقيت الصلاة والقبلة <small id="prayer-city">—</small></h2>
+  <div class="card" style="margin-bottom:12px">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div><b style="font-size:17px" id="next-prayer-name">—</b><div style="font-size:13px;color:var(--muted)" id="next-prayer-in">—</div></div>
+      <div style="font-size:28px;font-weight:700;color:var(--gold)" id="next-prayer-countdown">--:--</div>
+    </div>
+  </div>
+  <div class="card" style="margin-bottom:12px" id="prayer-times"></div>
+  <div class="card">
+    <h3 style="font-size:16px;margin-bottom:6px;text-align:center">اتجاه القبلة</h3>
+    <div class="compass" id="compass">
+      <div class="n-mark">ش</div>
+      <div class="needle" id="qibla-needle"></div>
+      <div class="center" id="qibla-center">—°</div>
+    </div>
+    <div style="text-align:center;font-size:13.5px;color:var(--muted)" id="qibla-info">وجّه هاتفك وسيظهر الاتجاه</div>
+    <div class="btn-row">
+      <button class="btn ghost" id="btn-compass">تفعيل البوصلة</button>
+      <button class="btn ghost" id="btn-loc">تحديد موقعي</button>
+    </div>
+    <div style="text-align:center;font-size:12.5px;color:var(--muted);margin-top:10px" id="loc-note">الموقع الافتراضي: القاهرة، مصر — يمكنك تغييره من الإعدادات.</div>
+  </div>
+</section>
+
+<!-- ============ FAVORITES ============ -->
+<section class="view" id="view-favorites">
+  <h2>المفضلة <small>أذكارك المحفوظة</small></h2>
+  <div id="fav-list"></div>
+</section>
+
+<!-- ============ SETTINGS ============ -->
+<section class="view" id="view-settings">
+  <h2>الإعدادات</h2>
+  <div class="section-title">المظهر</div>
+  <div class="set-row">
+    <div class="lbl"><b>السمة</b><span>تلقائي يتبدل مع وقت اليوم</span></div>
+    <select id="set-theme">
+      <option value="auto">تلقائي</option>
+      <option value="light">فاتح</option>
+      <option value="dark">داكن</option>
+      <option value="dawn">فجر (ذهبي)</option>
+      <option value="evening">مساء (كحلي)</option>
+    </select>
+  </div>
+  <div class="set-row">
+    <div class="lbl"><b>حجم الخط</b><span>لنصوص الأذكار والقرآن</span></div>
+    <div class="seg" id="set-fontsize">
+      <button class="chip" data-fs="small">صغير</button>
+      <button class="chip active" data-fs="medium">وسط</button>
+      <button class="chip" data-fs="large">كبير</button>
+    </div>
+  </div>
+  <div class="section-title">التذكير</div>
+  <div class="set-row">
+    <div class="lbl"><b>تذكير أذكار الصباح</b><span>إشعار في الوقت الذي تختاره</span></div>
+    <input type="time" id="set-rem-morning" value="05:30">
+  </div>
+  <div class="set-row">
+    <div class="lbl"><b>تذكير أذكار المساء</b><span>إشعار في الوقت الذي تختاره</span></div>
+    <input type="time" id="set-rem-evening" value="16:30">
+  </div>
+  <div class="set-row">
+    <div class="lbl"><b>الإشعارات</b><span id="notif-state">غير مفعّلة</span></div>
+    <button class="btn small" id="btn-notif" style="width:auto">تفعيل التذكير</button>
+  </div>
+  <div class="section-title">الموقع ومواقيت الصلاة</div>
+  <div class="set-row">
+    <div class="lbl"><b>المدينة</b><span id="loc-label">القاهرة، مصر</span></div>
+    <select id="set-city">
+      <option value="30.0444,31.2357">القاهرة، مصر</option>
+      <option value="31.2001,29.9187">الإسكندرية، مصر</option>
+      <option value="30.0131,31.2089">الجيزة، مصر</option>
+      <option value="21.4225,39.8262">مكة المكرمة</option>
+      <option value="24.7136,46.6753">الرياض</option>
+      <option value="24.5247,39.5692">المدينة المنورة</option>
+      <option value="26.4207,50.0888">الدمام</option>
+      <option value="26.2172,50.1971">الخبر</option>
+      <option value="custom">موقع مخصص (GPS)</option>
+    </select>
+  </div>
+  <div class="section-title">عن التطبيق</div>
+  <div class="card">
+    <p style="font-size:14px;line-height:1.9">
+      <b>سكينة</b> — أذكار الصباح والمساء وجميع أذكار حصن المسلم، مع سبحة إلكترونية ومواقيت الصلاة واتجاه القبلة والقرآن الكريم.
+      يعمل دون إنترنت بعد أول زيارة، ويُحدَّث تلقائيًا عند توفر نسخة جديدة.
+      جميع الأذكار من كتاب «حصن المسلم من أذكار الكتاب والسنة».
+    </p>
+    <p class="about-line" id="app-version">الإصدار 1.0.0</p>
+    <div class="dua-line">لا تنسَ أخاك سامر علاء الدين من صالح دعائك بظهر الغيب</div>
+    <div class="btn-row">
+      <button class="btn ghost" id="btn-check-update">التحقق من وجود تحديث</button>
+      <button class="btn ghost" id="btn-reset-data">مسح بياناتي</button>
+    </div>
+  </div>
+</section>
+
+</div><!-- /#app -->
+
+<!-- journey overlay -->
+<div id="journey">
+  <div class="journey-top">
+    <button class="icon-btn" id="journey-close" aria-label="إغلاق" style="background:var(--surface-2);color:var(--ink)">✕</button>
+    <div class="j-title" id="journey-title">ورد الصباح</div>
+    <div class="j-count" id="journey-count">1 / 24</div>
+  </div>
+  <div class="j-progress"><i id="journey-bar" style="width:0%"></i></div>
+  <div class="journey-body">
+    <div class="dhikr-text" id="journey-text"></div>
+    <div class="dhikr-ref" id="journey-ref" style="text-align:center;margin-top:14px"></div>
+    <button class="j-tap" id="journey-tap"><span class="big" id="journey-left">1</span><span id="journey-tap-label">اضغط للعدّ</span></button>
+    <div class="tap-hint">كل ضغطة تُنقص مرة — وعند الانتهاء ينتقل للذكر التالي تلقائيًا</div>
+  </div>
+  <div class="journey-foot">
+    <button class="btn ghost" id="journey-prev">السابق</button>
+    <button class="btn ghost" id="journey-next">التالي</button>
+  </div>
+</div>
+
+<!-- bottom nav -->
+<nav class="bottom">
+  <button data-goto="home" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg>الرئيسية<span class="dot"></span></button>
+  <button data-goto="categories"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4H6.5A2.5 2.5 0 0 0 4 6.5v13z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>الأذكار<span class="dot"></span></button>
+  <button data-goto="tasbih"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>السبحة<span class="dot"></span></button>
+  <button data-goto="quran"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z"/></svg>القرآن<span class="dot"></span></button>
+  <button data-goto="prayer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>الصلاة<span class="dot"></span></button>
+</nav>
+
+<div id="toast"></div>
+
+<script type="module" src="./js/app.js"></script>
+</body>
+</html>
