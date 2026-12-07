@@ -1,7 +1,7 @@
 /* Sakina (سكينة) — main app logic. Arabic-only, RTL, offline-first PWA. */
 import { PrayerTimes, Coordinates, CalculationMethod, Qibla } from "./adhan/Adhan.js";
 
-const APP_VERSION = "1.0.0";
+const APP_VERSION = "1.1.2";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const LS = {
@@ -661,7 +661,7 @@ $("#btn-install").addEventListener("click", async () => {
 $("#btn-install-close").addEventListener("click", () => $("#install-bar").classList.remove("show"));
 
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("./sw.js").then(() => {
+  navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).then(() => {
     navigator.serviceWorker.addEventListener("controllerchange", () => location.reload());
   }).catch(() => {});
 }
@@ -669,16 +669,34 @@ async function checkForUpdate(manual = false) {
   try {
     const res = await fetch("./version.json", { cache: "no-store" });
     const data = await res.json();
-    const stored = LS.get("app-version", APP_VERSION);
-    if (data.version && data.version !== stored) {
-      LS.set("app-version", data.version);
-      $("#app-version").textContent = "الإصدار " + data.version;
-      if (manual) toast("يتوفر تحديث جديد — جارٍ التحديث...");
-      else toast("تم تحديث التطبيق");
-      const reg = await navigator.serviceWorker.getRegistration();
-      if (reg) { await reg.update(); }
-      setTimeout(() => location.reload(), 1200);
-    } else if (manual) toast("التطبيق محدَّث — الإصدار " + data.version);
+    const latest = data.version;
+    if (latest) $("#app-version").textContent = "الإصدار " + latest;
+    if (!latest || latest === APP_VERSION) {
+      if (manual) toast("التطبيق محدَّث — الإصدار " + APP_VERSION);
+      return;
+    }
+    // A newer release exists. Never mark it "done" before the new code
+    // actually loads: compare against APP_VERSION (this code's version),
+    // so a failed update is retried on the next launch instead of
+    // leaving the phone stuck on the old cached shell.
+    const tried = sessionStorage.getItem("update-tried");
+    if (tried === latest) {
+      if (manual) toast("التحديث الجديد سيصل خلال دقائق — أعد فتح التطبيق");
+      return;
+    }
+    sessionStorage.setItem("update-tried", latest);
+    toast("يتوفر تحديث جديد — جارٍ تحميل النسخة الجديدة…");
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (reg) {
+      await reg.update();
+      // The new worker (if any) activates and takes control; the
+      // controllerchange listener above reloads the page with the new shell.
+      // If no new worker was found yet (server cache), do NOT reload:
+      // the next launch retries instead of looping on the old shell.
+      if (!reg.installing && !reg.waiting && manual) {
+        toast("التحديث الجديد سيصل خلال دقائق — أعد فتح التطبيق");
+      }
+    }
   } catch { if (manual) toast("تعذر التحقق من التحديث — تحقق من الاتصال"); }
 }
 
