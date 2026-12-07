@@ -1,7 +1,7 @@
 /* Sakina (سكينة) — main app logic. Arabic-only, RTL, offline-first PWA. */
 import { PrayerTimes, Coordinates, CalculationMethod, Qibla } from "./adhan/Adhan.js";
 
-const APP_VERSION = "1.1.2";
+const APP_VERSION = "1.1.3";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const LS = {
@@ -272,7 +272,7 @@ function dhikrCard(cat, item, inSearch, isDone = false) {
       <button class="count-chip ${isDone ? "done" : ""}" data-count="${item.id}">${isDone ? "✓ تم" : "× " + item.count}</button>
       <div class="dhikr-actions">
         <button class="mini-btn ${fav ? "active" : ""}" data-fav="${item.id}" aria-label="مفضلة" title="مفضلة">
-          <svg viewBox="0 0 24 24" fill="${fav ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2"><path d="M12 21s-7.5-4.7-9.5-9C1 8.5 3 5 6.5 5c2 0 3.5 1 4.5 2.5C12 6 13.5 5 15.5 5 19 5 21 8.5 20.5 12c-.5 4.3-8.5 9-8.5 9z"/></svg>
+          <svg viewBox="0 0 24 24" fill="${fav ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
         </button>
         <button class="mini-btn" data-share="${item.id}" aria-label="مشاركة نصًا" title="مشاركة نصًا">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
@@ -297,6 +297,8 @@ function dhikrCard(cat, item, inSearch, isDone = false) {
     LS.set("favorites", [...favorites]);
     e.currentTarget.classList.toggle("active", favorites.has(id));
     e.currentTarget.querySelector("svg").setAttribute("fill", favorites.has(id) ? "currentColor" : "none");
+    // removing the star while on the favorites screen drops the card at once
+    if (currentView === "favorites" && !favorites.has(id)) renderFavorites();
   });
   $("[data-share]", d).addEventListener("click", () => shareDhikr(cat, item));
   $("[data-share-img]", d).addEventListener("click", () => shareDhikrImage(cat, item));
@@ -355,7 +357,7 @@ $("#journey-close").addEventListener("click", () => { $("#journey").classList.re
 /* ---------------- favorites ---------------- */
 function renderFavorites() {
   const wrap = $("#fav-list"); wrap.innerHTML = "";
-  if (!favorites.size) { wrap.innerHTML = `<div class="empty">لا توجد أذكار محفوظة بعد — اضغط على القلب في أي ذكر لحفظه هنا.</div>`; return; }
+  if (!favorites.size) { wrap.innerHTML = `<div class="empty">لا توجد أذكار محفوظة بعد — اضغط على النجمة بجانب أي ذكر لحفظه هنا.</div>`; return; }
   for (const id of favorites) {
     const f = itemById(id);
     if (f) wrap.appendChild(dhikrCard(f.cat, f.item, false));
