@@ -307,6 +307,29 @@
   <button data-goto="prayer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>الصلاة<span class="dot"></span></button>
 </nav>
 
+<!-- dua splash on open -->
+<div id="dua-splash">
+  <div class="dua-splash-card">
+    <div class="dua-splash-logo">سكينة</div>
+    <div class="dua-splash-text">برجاء الدعاء لأخوكم سامر علاء الدين</div>
+    <div class="dua-splash-sub">لا تنسَ أخاك سامر علاء الدين من صالح دعائك بظهر الغيب</div>
+    <div class="dua-splash-hint">اضغط للمتابعة</div>
+  </div>
+</div>
+
+<!-- dua dialog on exit -->
+<div id="exit-dua" class="hidden">
+  <div class="exit-card">
+    <div class="exit-title">قبل ما تخرج…</div>
+    <div class="exit-text">برجاء الدعاء لأخوكم سامر علاء الدين</div>
+    <div class="exit-sub">لا تنسَ أخاك سامر علاء الدين من صالح دعائك بظهر الغيب</div>
+    <div class="btn-row">
+      <button class="btn" id="btn-exit-confirm">الخروج من التطبيق</button>
+      <button class="btn ghost" id="btn-exit-stay">البقاء</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast"></div>
 
 <script type="module" src="./js/app.js"></script>
