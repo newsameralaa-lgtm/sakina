@@ -5,13 +5,17 @@
    IMPORTANT: bump CACHE_NAME on EVERY release. The byte change in this
    file is what makes the browser install the new worker; without it the
    old worker keeps serving the old cached shell forever. */
-const CACHE_NAME = "sakina-v1.3.0";
+const CACHE_NAME = "sakina-v1.3.1";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
-  "./css/style.css",
-  "./js/app.js",
+  /* v1.3.1: the shell CSS/JS are loaded with a version query (see
+     index.html) so a fresh HTML can never run with a stale cached
+     script — that mixed shell was the real next-prayer bug on the
+     phone. The precache keys must match the page's URLs exactly. */
+  "./css/style.css?v=1.3.1",
+  "./js/app.js?v=1.3.1",
   "./js/data/azkar.json",
   "./js/data/quran.json",
   "./js/data/mushaf-index.json",
