@@ -1,7 +1,7 @@
 /* Sakina (سكينة) — main app logic. Arabic-only, RTL, offline-first PWA. */
 import { PrayerTimes, Coordinates, CalculationMethod, Qibla } from "./adhan/Adhan.js";
 
-const APP_VERSION = "1.3.3";
+const APP_VERSION = "1.3.4";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const LS = {
@@ -1180,22 +1180,53 @@ async function renderMushafPage(n, attempt = 0) {
     $$(".mushaf-line", linesEl).forEach((el) => {
       el.classList.add(el.scrollWidth >= el.clientWidth * 0.72 ? "just" : "short");
     });
-    // safety net: if anything overflows, shrink the font and re-render (max 3 tries).
-    // v1.3.3: 2px tolerance — 1px rounding noise must not trigger a
-    // shrink, and the shrink factor follows the real overflow ratio
-    // (the old min(0.97, ...) forced a 3% shrink even for 1px).
+    // v1.3.4: two-sided fit correction. Measured on Samer's phone the
+    // font ran ~12% BELOW its own width-fit (the widest line spanned
+    // only ~81% of the screen while the rival's spans ~91%): the old
+    // net could only ever SHRINK the font, so any shrink — e.g. from a
+    // transient vertical overflow, which then shrank the font instead
+    // of the line-height — was permanent and the glyphs stayed small.
+    // Now the net measures the real rendered widths and corrects BOTH
+    // ways: grow the font when the widest line is narrower than the
+    // sheet, shrink it when a line overflows. A vertical overflow is
+    // fixed by tightening the line-height (the stretch variable),
+    // never by shrinking the font — except as a last resort when --mlh
+    // is already at its 2.0 minimum. Max 4 correction passes.
     requestAnimationFrame(() => {
       if (MUSHAF.current !== n) return; // user already flipped to another page
+      if (attempt >= 4) return;
       const lines = $$(".mushaf-line", linesEl);
-      const overflow = sheet.scrollHeight > sheet.clientHeight + 2 ||
-        linesEl.scrollHeight > linesEl.clientHeight + 2 ||
-        lines.some((el) => el.scrollWidth > el.clientWidth + 2);
-      if (overflow && attempt < 3) {
-        const ratios = [sheet.clientHeight / Math.max(1, sheet.scrollHeight),
-          linesEl.clientHeight / Math.max(1, linesEl.scrollHeight),
-          ...lines.map((el) => el.clientWidth / Math.max(1, el.scrollWidth))];
-        MUSHAF.fs = Math.max(9, MUSHAF.fs * Math.min(0.99, ...ratios));
+      if (!lines.length || !MUSHAF.fs) return;
+      const clientW = linesEl.clientWidth;
+      if (!clientW) return;
+      const maxScrollW = Math.max(...lines.map((el) => el.scrollWidth));
+      const vOverflow = sheet.scrollHeight > sheet.clientHeight + 2 ||
+        linesEl.scrollHeight > linesEl.clientHeight + 2;
+      if (maxScrollW > clientW + 2) {
+        // a line overflows horizontally: shrink the font to fit it
+        MUSHAF.fs = Math.max(9, MUSHAF.fs * (clientW / maxScrollW));
         renderMushafPage(n, attempt + 1);
+      } else if (maxScrollW < clientW * 0.97) {
+        // the widest line is narrower than the sheet: the font is too
+        // small — grow it so the line fills the width (cap 1.2x/pass,
+        // and only when the grow is more than rounding noise)
+        const grow = Math.min(1.2, clientW / Math.max(1, maxScrollW));
+        if (grow > 1.01) {
+          MUSHAF.fs = MUSHAF.fs * grow;
+          renderMushafPage(n, attempt + 1);
+        }
+      } else if (vOverflow) {
+        // too tall: tighten the line-height, not the font
+        const curLh = parseFloat(getComputedStyle(linesEl).getPropertyValue("--mlh")) || MUSHAF_LH;
+        if (curLh > MUSHAF_LH + 0.05) {
+          const ratio = Math.max(
+            linesEl.clientHeight / Math.max(1, linesEl.scrollHeight),
+            sheet.clientHeight / Math.max(1, sheet.scrollHeight));
+          linesEl.style.setProperty("--mlh", Math.max(MUSHAF_LH, curLh * ratio).toFixed(2));
+        } else {
+          MUSHAF.fs = Math.max(9, MUSHAF.fs * 0.98);
+          renderMushafPage(n, attempt + 1);
+        }
       }
     });
     $("#mushaf-page-no").textContent = n.toLocaleString("ar-EG");
