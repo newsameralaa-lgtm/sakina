@@ -1,7 +1,7 @@
 /* Sakina (سكينة) — main app logic. Arabic-only, RTL, offline-first PWA. */
 import { PrayerTimes, Coordinates, CalculationMethod, Qibla } from "./adhan/Adhan.js";
 
-const APP_VERSION = "1.3.6";
+const APP_VERSION = "1.4.0";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const LS = {
@@ -1371,6 +1371,7 @@ function hideMushafControls() {
   if (bar) bar.classList.remove("show");
   const p = $("#mushaf-jump-panel");
   if (p) p.classList.add("hidden");
+  closeMushafTafsir(); // v1.4.0: a page flip / view change also closes the tafsir sheet
   clearTimeout(mushafControlsTimer);
 }
 function toggleMushafControls() {
@@ -1411,7 +1412,7 @@ function mushafFlip(dir) {
   const view = $("#view-mushaf");
   const sheet = $("#mushaf-sheet");
   let sx = 0, sy = 0, tracking = false, claimed = false;
-  const interactive = (t) => t && t.closest && t.closest("button, input, select, textarea, .mushaf-jump-panel, .mushaf-controls");
+  const interactive = (t) => t && t.closest && t.closest("button, input, select, textarea, .mushaf-jump-panel, .mushaf-tafsir-panel, .mushaf-controls");
   view.addEventListener("touchstart", (e) => {
     if (interactive(e.target)) { tracking = false; return; }
     const t = e.changedTouches[0];
@@ -1448,7 +1449,7 @@ function mushafFlip(dir) {
   sheet.addEventListener("pointercancel", () => { mDown = false; });
   view.addEventListener("click", (e) => {
     if (Date.now() - (mushafFlip._last || 0) < 500) return; // ignore the synthetic click after a swipe
-    if (e.target.closest(".mushaf-jump-panel, .mushaf-controls, button, input, select")) return;
+    if (e.target.closest(".mushaf-jump-panel, .mushaf-tafsir-panel, .mushaf-controls, button, input, select")) return;
     const r = sheet.getBoundingClientRect();
     const x = e.clientX - r.left;
     if (x < 0 || x > r.width) return; // outside the page — not a tap on it
@@ -1479,9 +1480,97 @@ $$("#mushaf-theme-pick .chip").forEach((b) => b.addEventListener("click", () => 
 }));
 $("#mushaf-title-btn").addEventListener("click", () => {
   const p = $("#mushaf-jump-panel");
+  closeMushafTafsir(); // v1.4.0: jump panel and tafsir sheet are mutually exclusive
   p.classList.toggle("hidden");
   if (!p.classList.contains("hidden")) { populateMushafJump(); showMushafControls(); }
 });
+/* v1.4.0: Tafsir al-Muyassar for the current mushaf page.
+   Data: js/data/tafsir-muyassar.json — trimmed from
+   api.alquran.cloud/v1/quran/ar.muyassar to a bare [surah][ayah]
+   array of tafsir strings (114 surahs, 6236 ayahs, ~2.4 MB).
+   Lazy-loaded on first open (NOT in the SW precache); the SW
+   runtime-caches it cache-first after that, so it works offline
+   after the first use. Text is used verbatim, never paraphrased. */
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let TAFSIR = null, TAFSIR_PROMISE = null;
+async function loadTafsir() {
+  if (TAFSIR) return TAFSIR;
+  if (!TAFSIR_PROMISE) {
+    TAFSIR_PROMISE = (async () => {
+      const res = await fetch("./js/data/tafsir-muyassar.json");
+      if (!res.ok) throw new Error("tafsir unavailable");
+      TAFSIR = await res.json();
+      return TAFSIR;
+    })().catch((e) => { TAFSIR_PROMISE = null; throw e; });
+  }
+  return TAFSIR_PROMISE;
+}
+/* Ayahs on the current page: expand the index entry's first/last ayah,
+   unioned with the verseRanges of the loaded page lines (the same set
+   in practice — the entry is built from those ranges). */
+function mushafPageAyahs() {
+  const out = new Map();
+  const add = (s, a) => { if (s >= 1 && s <= 114 && a >= 1) out.set(s + ":" + a, { s, a }); };
+  const expand = (s1, a1, s2, a2) => {
+    if (!QURAN) return;
+    let s = s1, a = a1;
+    for (let guard = 0; guard < 300 && (s < s2 || (s === s2 && a <= a2)); guard++) {
+      add(s, a);
+      a++;
+      const len = QURAN.surahs[s - 1] ? QURAN.surahs[s - 1].ayahs.length : 0;
+      if (a > len) { s++; a = 1; }
+    }
+  };
+  const idx = MUSHAF.index && MUSHAF.index.index;
+  const entry = idx && idx[MUSHAF.current - 1];
+  if (entry && entry.f && entry.l) expand(entry.f[0], entry.f[1], entry.l[0], entry.l[1]);
+  const data = MUSHAF.pages && MUSHAF.pages[MUSHAF.current];
+  if (data && data.lines) {
+    for (const ln of data.lines) {
+      if (!ln.verseRange) continue;
+      const m = String(ln.verseRange).match(/^(\d+):(\d+)(?:-(\d+):(\d+))?$/);
+      if (!m) continue;
+      const s1 = +m[1], a1 = +m[2], s2 = m[3] ? +m[3] : s1, a2 = m[4] ? +m[4] : a1;
+      expand(s1, a1, s2, a2);
+    }
+  }
+  return [...out.values()].sort((x, y) => (x.s - y.s) || (x.a - y.a));
+}
+function closeMushafTafsir() {
+  const p = $("#mushaf-tafsir-panel");
+  if (p) p.classList.add("hidden");
+}
+async function openMushafTafsir() {
+  const panel = $("#mushaf-tafsir-panel");
+  const body = $("#mushaf-tafsir-body");
+  const title = $("#mushaf-tafsir-title");
+  if (!panel || !body) return;
+  clearTimeout(mushafControlsTimer); // stay open while reading — no 4s auto-hide
+  $("#mushaf-jump-panel").classList.add("hidden");
+  title.textContent = "تفسير الصفحة " + MUSHAF.current.toLocaleString("ar-EG");
+  panel.classList.remove("hidden");
+  body.innerHTML = `<div class="mushaf-tafsir-loading">جارٍ تحميل التفسير…</div>`;
+  try {
+    const [tafsir] = await Promise.all([loadTafsir(), loadQuran()]);
+    const ayahs = mushafPageAyahs();
+    if (!ayahs.length) throw new Error("no ayahs on page");
+    body.innerHTML = ayahs.map(({ s, a }) => {
+      const name = QURAN.surahs[s - 1] ? QURAN.surahs[s - 1].name : "";
+      const txt = (tafsir[s - 1] && tafsir[s - 1][a - 1]) || "";
+      return `<div class="tafsir-item"><h4>سورة ${escapeHtml(name)} — آية ${a.toLocaleString("ar-EG")}</h4><p>${escapeHtml(txt)}</p></div>`;
+    }).join("");
+  } catch (e) {
+    body.innerHTML = `<div class="mushaf-tafsir-error">تعذّر تحميل التفسير.<br>التفسير يحتاج إلى إنترنت عند أول استخدام، وبعدها يعمل دون اتصال.<br><button class="btn gold sm" id="mushaf-tafsir-retry">إعادة المحاولة</button></div>`;
+    const r = $("#mushaf-tafsir-retry");
+    if (r) r.addEventListener("click", () => openMushafTafsir());
+  }
+}
+$("#mushaf-tafsir-btn").addEventListener("click", () => {
+  const panel = $("#mushaf-tafsir-panel");
+  if (panel && !panel.classList.contains("hidden")) { closeMushafTafsir(); showMushafControls(); }
+  else openMushafTafsir();
+});
+$("#mushaf-tafsir-close").addEventListener("click", () => { closeMushafTafsir(); showMushafControls(); });
 $("#mushaf-add-stop").addEventListener("click", () => addMushafStop(MUSHAF.current));
 let mushafJumpPopulated = false;
 async function populateMushafJump() {
