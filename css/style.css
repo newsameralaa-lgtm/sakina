@@ -460,7 +460,7 @@ body.mushaf-open #view-mushaf { background: #fffdf6; }
 .mc-btn { font-family: inherit; font-size: 13.5px; font-weight: 700; color: var(--ink); background: rgba(255, 253, 246, .94); border: 1px solid var(--gold-soft); border-radius: 999px; padding: 7px 13px; cursor: pointer; box-shadow: 0 2px 10px rgba(0, 0, 0, .14); }
 .mc-btn.active { background: var(--gold); color: #fffdf8; border-color: var(--gold); }
 /* the page itself: no border, no radius, no shadow — it IS the screen */
-.mushaf-sheet { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--parchment); padding: max(10px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom)); overflow: hidden; }
+.mushaf-sheet { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--parchment); padding: max(10px, env(safe-area-inset-top)) 10px max(12px, env(safe-area-inset-bottom)); overflow: hidden; }
 .mushaf-head { display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 600; color: var(--ink); padding-bottom: 8px; }
 .mushaf-lines { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .mushaf-line { line-height: var(--mlh, 2); overflow: hidden; white-space: nowrap; font-size: var(--mfs, 18px); }
