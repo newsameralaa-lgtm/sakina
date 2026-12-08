@@ -441,6 +441,19 @@ html[data-fs="large"] .journey-body .dhikr-text { font-size: 30px; }
 
 /* ---------- printed mushaf reader (v1.2.0) ---------- */
 #view-mushaf.active { display: flex; flex-direction: column; height: calc(100vh - 170px); height: calc(100dvh - 170px); min-height: 480px; }
+/* v1.3.1: the mushaf is a true full-screen reader — the sticky app
+   header and the bottom nav are hidden while it is open, so the page
+   fills the phone screen (this also stops the sticky header from
+   half-clipping the mushaf toolbar). */
+body.mushaf-open header.app-header, body.mushaf-open nav.bottom { display: none; }
+body.mushaf-open #app { padding-bottom: 0; }
+body.mushaf-open #view-mushaf.active {
+  height: 100vh; height: 100dvh; min-height: 0;
+  padding-top: max(12px, env(safe-area-inset-top));
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+}
+#view-mushaf { touch-action: pan-y; }
+.mushaf-sheet { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .btn.sm { padding: 7px 12px; font-size: 14px; width: auto; }
 .mini-input { width: 150px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink); font-family: inherit; font-size: 15px; }
 .mini-input.num { width: 90px; text-align: center; }
