@@ -490,6 +490,14 @@ body.mushaf-open #view-mushaf { background: #fffdf6; }
 .tafsir-item p { font-size: 15px; line-height: 2; color: var(--ink); margin: 0; }
 .mushaf-tafsir-loading, .mushaf-tafsir-error { text-align: center; color: var(--muted); font-size: 15px; line-height: 2; padding: 20px 8px; }
 .mushaf-tafsir-error button { margin-top: 10px; }
+/* v1.5.0: recitation player bar — small floating pill at the bottom of
+   the page (same look as the control pill). It stays visible while the
+   recitation plays (it does NOT auto-hide with the control bar) and is
+   hidden on stop / page flip / leaving the mushaf. It overlays the
+   page-number ornament while playing — the surah/ayah label replaces
+   it as the position indicator. */
+.mushaf-player { position: absolute; inset-inline: 10px; bottom: max(10px, env(safe-area-inset-bottom)); z-index: 13; display: flex; gap: 6px; align-items: center; justify-content: center; flex-wrap: wrap; background: rgba(255, 253, 246, .96); border: 1px solid var(--gold-soft); border-radius: 999px; padding: 6px 8px; box-shadow: 0 2px 10px rgba(0, 0, 0, .14); }
+.mushaf-recit-label { font-size: 13.5px; font-weight: 700; color: var(--ink); padding: 0 6px; }
 .mushaf-loading, .mushaf-error { margin: auto; text-align: center; color: var(--muted); font-size: 15px; line-height: 2; padding: 20px; }
 .mushaf-error button { margin-top: 8px; }
 /* stops + khatmas */
