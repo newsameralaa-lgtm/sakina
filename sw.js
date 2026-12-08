@@ -5,7 +5,7 @@
    IMPORTANT: bump CACHE_NAME on EVERY release. The byte change in this
    file is what makes the browser install the new worker; without it the
    old worker keeps serving the old cached shell forever. */
-const CACHE_NAME = "sakina-v1.2.0";
+const CACHE_NAME = "sakina-v1.3.0";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -15,6 +15,7 @@ const APP_SHELL = [
   "./js/data/azkar.json",
   "./js/data/quran.json",
   "./js/data/mushaf-index.json",
+  "./js/data/kunuz.json",
   "./fonts/Amiri-400.woff2",
   "./fonts/Amiri-700.woff2",
   "./fonts/Cairo-400.woff2",

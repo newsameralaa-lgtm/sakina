@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl" data-theme="light">
+<html lang="ar" dir="rtl" data-theme="light" data-mushaf="paper">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -27,6 +27,9 @@
       </div>
     </div>
     <div class="hijri" id="hijri-date">—</div>
+    <button class="icon-btn" id="btn-theme" aria-label="تبديل السمة فاتح / داكن" title="تبديل السمة">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    </button>
     <button class="icon-btn" id="btn-settings" aria-label="الإعدادات">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
     </button>
@@ -46,6 +49,10 @@
     <h2 id="hero-title">وردك اليوم</h2>
     <p id="hero-sub">ابدأ يومك بذكر الله</p>
     <div class="next-prayer" id="hero-prayer">—</div>
+  </div>
+
+  <div class="search-box" style="margin-top:14px">
+    <input type="search" id="home-search" placeholder="ابحث في الأذكار…" aria-label="بحث في الأذكار">
   </div>
 
   <div class="section-title">ورد اليوم</div>
@@ -74,6 +81,12 @@
     </div>
   </div>
 
+  <div class="section-title">نشاطك هذا الأسبوع</div>
+  <div class="card">
+    <div class="week-strip" id="week-strip"></div>
+    <div style="text-align:center;font-size:12px;color:var(--muted);margin-top:8px">النقطة الذهبية: ورد مكتمل • النقطة الفاتحة: ورد جزئي • النقطتان: صباح ومساء</div>
+  </div>
+
   <div class="section-title">أقسام سريعة</div>
   <div class="grid2">
     <button class="tile" data-open-cat="sleep">
@@ -95,6 +108,18 @@
     <button class="tile" data-goto="mushaf">
       <span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z"/></svg></span>
       <b>المصحف المطبوع</b><span id="mushaf-resume-home">٦٠٤ صفحة بألوان التجويد</span>
+    </button>
+    <button class="tile" data-goto="kunuz">
+      <span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 7.7l5.4-.8z"/></svg></span>
+      <b>كنوز</b><span>أحاديث في فضل الذكر</span>
+    </button>
+    <button class="tile" data-goto="tasbih" data-dhikr="salawat">
+      <span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></span>
+      <b>الصلاة على النبي</b><span>عدّاد الصلاة على النبي ﷺ</span>
+    </button>
+    <button class="tile" data-goto="categories">
+      <span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4H6.5A2.5 2.5 0 0 0 4 6.5v13z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg></span>
+      <b>حصن المسلم</b><span>جميع الأبواب — 127 قسمًا</span>
     </button>
   </div>
 
@@ -124,6 +149,12 @@
   </div>
   <div id="search-results" class="hidden"></div>
   <div id="cat-list"></div>
+</section>
+
+<!-- ============ KUNUZ ============ -->
+<section class="view" id="view-kunuz">
+  <h2>كنوز <small>أحاديث صحيحة في فضل الذكر — من صحيح البخاري ومسلم</small></h2>
+  <div id="kunuz-list"></div>
 </section>
 
 <!-- ============ TASBIH ============ -->
@@ -214,6 +245,14 @@
         <button class="btn ghost sm" id="mushaf-btn-stops">علامات التوقف</button>
         <button class="btn ghost sm" id="mushaf-btn-khatmas">الختمات</button>
       </div>
+      <div style="margin-top:12px">
+        <div style="font-size:13px;font-weight:700;margin-bottom:6px">لون الصفحة</div>
+        <div class="tasbih-targets" id="mushaf-theme-pick" style="justify-content:flex-start;margin:0">
+          <button class="chip active" data-mt="paper">ورقي فاتح</button>
+          <button class="chip" data-mt="sepia">بيج</button>
+          <button class="chip" data-mt="dark">داكن</button>
+        </div>
+      </div>
       <div class="mushaf-hint">اسحب يمينًا أو يسارًا، أو اضغط على طرفي الصفحة، للتنقل بين الصفحات</div>
     </div>
     <div class="mushaf-head">
@@ -227,6 +266,10 @@
       <span class="mushaf-page-no" id="mushaf-page-no">—</span>
       <span class="mushaf-foot-juz" id="mushaf-foot-juz"></span>
     </div>
+  </div>
+  <div class="mushaf-nav">
+    <button class="btn ghost" id="mushaf-prev">الصفحة السابقة ›</button>
+    <button class="btn ghost" id="mushaf-next">‹ الصفحة التالية</button>
   </div>
 </section>
 
@@ -278,6 +321,36 @@
 <!-- ============ PRAYER ============ -->
 <section class="view" id="view-prayer">
   <h2>مواقيت الصلاة والقبلة <small id="prayer-city">—</small></h2>
+  <div class="card" style="margin-bottom:12px">
+    <div class="set-row" style="border:none;background:none;padding:0;margin-bottom:8px">
+      <div class="lbl"><b>المدينة</b><span>مواقيت الصلاة حسب مدينتك</span></div>
+      <select id="prayer-city-select">
+        <option value="30.0444,31.2357">القاهرة، مصر</option>
+        <option value="31.2001,29.9187">الإسكندرية، مصر</option>
+        <option value="30.0131,31.2089">الجيزة، مصر</option>
+        <option value="31.0409,31.3785">المنصورة، مصر</option>
+        <option value="30.7865,31.0004">طنطا، مصر</option>
+        <option value="27.1809,31.1837">أسيوط، مصر</option>
+        <option value="21.4225,39.8262">مكة المكرمة</option>
+        <option value="24.5247,39.5692">المدينة المنورة</option>
+        <option value="24.7136,46.6753">الرياض</option>
+        <option value="21.4858,39.1925">جدة</option>
+        <option value="26.4207,50.0888">الدمام</option>
+        <option value="26.2172,50.1971">الخبر</option>
+        <option value="custom">موقع مخصص (GPS)</option>
+      </select>
+    </div>
+    <div class="set-row" style="border:none;background:none;padding:0">
+      <div class="lbl"><b>طريقة الحساب</b><span>زوايا الفجر والعشاء</span></div>
+      <select id="prayer-method-select">
+        <option value="Egyptian">المصرية (الهيئة العامة للمساحة)</option>
+        <option value="MuslimWorldLeague">رابطة العالم الإسلامي</option>
+        <option value="UmmAlQura">أم القرى (مكة)</option>
+        <option value="Kuwait">الكويت</option>
+        <option value="NorthAmerica">أمريكا الشمالية</option>
+      </select>
+    </div>
+  </div>
   <div class="card" style="margin-bottom:12px">
     <div style="display:flex;justify-content:space-between;align-items:center">
       <div><b style="font-size:17px" id="next-prayer-name">—</b><div style="font-size:13px;color:var(--muted)" id="next-prayer-in">—</div></div>
@@ -349,9 +422,13 @@
       <option value="30.0444,31.2357">القاهرة، مصر</option>
       <option value="31.2001,29.9187">الإسكندرية، مصر</option>
       <option value="30.0131,31.2089">الجيزة، مصر</option>
+      <option value="31.0409,31.3785">المنصورة، مصر</option>
+      <option value="30.7865,31.0004">طنطا، مصر</option>
+      <option value="27.1809,31.1837">أسيوط، مصر</option>
       <option value="21.4225,39.8262">مكة المكرمة</option>
       <option value="24.7136,46.6753">الرياض</option>
       <option value="24.5247,39.5692">المدينة المنورة</option>
+      <option value="21.4858,39.1925">جدة</option>
       <option value="26.4207,50.0888">الدمام</option>
       <option value="26.2172,50.1971">الخبر</option>
       <option value="custom">موقع مخصص (GPS)</option>
