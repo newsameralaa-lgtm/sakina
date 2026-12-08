@@ -1,7 +1,7 @@
 /* Sakina (سكينة) — main app logic. Arabic-only, RTL, offline-first PWA. */
 import { PrayerTimes, Coordinates, CalculationMethod, Qibla } from "./adhan/Adhan.js";
 
-const APP_VERSION = "1.3.4";
+const APP_VERSION = "1.3.5";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const LS = {
@@ -985,7 +985,19 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) chec
    advance sum in the QCF font) and by simulation: page 5 on his phone
    fills 99% at fs 20.2px / lh 2.67 (pitch 53.9px, rival: ~52px). The
    safety net also no longer shrinks the font by a forced 3% on 1px
-   rounding noise. */
+   rounding noise.
+   v1.3.5: Samer asked for a BIGGER font and for the swipe to feel like
+   flipping an Arabic book. The font is now ~18% BIGGER than the QCF
+   width-fit max (MUSHAF_BOOST) and the lines are squeezed horizontally
+   by a UNIFORM scaleX (--msx) on #mushaf-lines, so every line still
+   fills the width exactly and the glyph shapes stay consistent; the
+   tajweed colors and the QCF font are untouched. The fit correction is
+   squeeze-aware: it compares the SQUEEZED (visual) width, never the
+   raw scrollWidth, or it would shrink the font straight back to the
+   width-fit. Swipe is REVERSED: swipe right (finger left→right) = next
+   page, swipe left = previous page — like lifting the left page of an
+   Arabic book. Edge taps already matched that mapping (left edge =
+   next, right edge = previous) and are unchanged. */
 const MUSHAF_PAGE_URL = (n) => `https://raw.githubusercontent.com/zonetecde/mushaf-layout/refs/heads/main/mushaf/page-${String(n).padStart(3, "0")}.json`;
 const MUSHAF_PAGE_URL_FALLBACK = (n) => `https://cdn.jsdelivr.net/gh/zonetecde/mushaf-layout@main/mushaf/page-${String(n).padStart(3, "0")}.json`;
 const MUSHAF_FONT_URL = (n, svg) => svg
@@ -995,10 +1007,15 @@ const MUSHAF_UTHMANI_URL = "https://verses.quran.foundation/fonts/quran/hafs/uth
 const MUSHAF_BASMALA = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ";
 const MUSHAF_LH = 2; // MINIMUM line-height (em) — QCF V4 ink spans ~2em; do not go lower. v1.3.3 stretches it up to 4.0em (see mushafFitHeight) so the page fills the screen height; the widest pages need ~3.4em on a tall phone.
 const MUSHAF_MAX_LH = 4.0;
+const MUSHAF_BOOST = 1.18; // v1.3.5: font boost over the QCF width-fit max — the user asked for bigger glyphs and accepts the squeeze (see --msx). ~23-24px on his phone instead of ~20px.
+const MUSHAF_MIN_SX = 0.8; // v1.3.5: never squeeze the lines narrower than this (never distort the letters more than ~20%).
+const MUSHAF_MAX_BOOST = 1.25; // v1.3.5: hard cap on the font vs the width-fit, even when a page has slack.
 const MUSHAF = {
   index: null, indexPromise: null,
   pages: {}, fonts: {}, current: LS.get("mushaf:lastPage", 1),
   fs: null, // font-size in px, calibrated per page (see mushafCalibrateFs)
+  fsW: null, // the true QCF width-fit font for this page (no boost)
+  sx: 1, // v1.3.5: uniform horizontal squeeze applied to #mushaf-lines (--msx); 1 = no squeeze
   uthmaniLoaded: false, uthmaniPromise: null,
 };
 
@@ -1081,7 +1098,20 @@ function mushafPageOfAyah(s, a) {
    and never filled the screen. The shrink safety net still guards
    pages with longer lines.
    v1.3.2: recalibrated on EVERY page render (attempt 0), not once per
-   session, so each page is as large as its own lines allow. */
+   session, so each page is as large as its own lines allow.
+   v1.3.5: the font is MUSHAF_BOOST (~18%) BIGGER than the width-fit
+   and the lines are squeezed back to the width by a UNIFORM scaleX
+   (MUSHAF.sx = fsW / fs, applied as --msx on #mushaf-lines) — same
+   squeeze for every line, so the glyph shapes stay consistent and the
+   page still fills the width exactly. The squeeze is horizontal only:
+   diacritics keep their vertical positions and their relative
+   positions to their base letters, so nothing collides; the squeeze
+   floor (MUSHAF_MIN_SX) caps the distortion at ~20%. */
+function applyMushafFont() {
+  const linesEl = $("#mushaf-lines");
+  linesEl.style.setProperty("--mfs", MUSHAF.fs + "px");
+  linesEl.style.setProperty("--msx", MUSHAF.sx.toFixed(3));
+}
 function mushafCalibrateFs() {
   const linesEl = $("#mushaf-lines");
   const sheet = $("#mushaf-sheet");
@@ -1094,8 +1124,10 @@ function mushafCalibrateFs() {
   const footH = $(".mushaf-foot").offsetHeight || 50;
   const availH = Math.max(120, sheet.clientHeight - headH - footH - 18);
   const fsH = availH / (15 * MUSHAF_LH);
-  MUSHAF.fs = Math.max(9, Math.min(fsW, fsH));
-  linesEl.style.setProperty("--mfs", MUSHAF.fs + "px");
+  MUSHAF.fsW = fsW;
+  MUSHAF.fs = Math.max(9, Math.min(fsW * MUSHAF_BOOST, fsH));
+  MUSHAF.sx = Math.max(MUSHAF_MIN_SX, Math.min(1, fsW / MUSHAF.fs));
+  applyMushafFont();
   return MUSHAF.fs;
 }
 /* v1.3.3: stretch the line-height so the rendered lines spread across
@@ -1174,7 +1206,7 @@ async function renderMushafPage(n, attempt = 0) {
     /* v1.3.2: calibrate the font for THIS page on every render, then
        stretch the line-height so the page fills the screen height. */
     if (attempt === 0) mushafCalibrateFs();
-    else linesEl.style.setProperty("--mfs", MUSHAF.fs + "px");
+    else applyMushafFont(); // re-apply --mfs AND --msx (the element keeps its style, but be explicit)
     mushafFitHeight();
     // justify long lines, center short ones (measured without justification)
     $$(".mushaf-line", linesEl).forEach((el) => {
@@ -1192,6 +1224,12 @@ async function renderMushafPage(n, attempt = 0) {
     // fixed by tightening the line-height (the stretch variable),
     // never by shrinking the font — except as a last resort when --mlh
     // is already at its 2.0 minimum. Max 4 correction passes.
+    // v1.3.5: the correction is SQUEEZE-AWARE. The font is deliberately
+    // ~18% bigger than the width-fit and the lines are squeezed by
+    // --msx, so the raw scrollWidth of the widest line is ~18% WIDER
+    // than the sheet — comparing it directly against clientW would
+    // shrink the font straight back to the width-fit. Compare the
+    // SQUEEZED (visual) width instead: visualW = scrollWidth * sx.
     requestAnimationFrame(() => {
       if (MUSHAF.current !== n) return; // user already flipped to another page
       if (attempt >= 4) return;
@@ -1200,19 +1238,19 @@ async function renderMushafPage(n, attempt = 0) {
       const clientW = linesEl.clientWidth;
       if (!clientW) return;
       const maxScrollW = Math.max(...lines.map((el) => el.scrollWidth));
+      const visualW = maxScrollW * MUSHAF.sx; // what the user actually sees
+      const needed = clientW / Math.max(1, maxScrollW); // the sx that exactly fills at this font size
       const vOverflow = sheet.scrollHeight > sheet.clientHeight + 2 ||
         linesEl.scrollHeight > linesEl.clientHeight + 2;
-      if (maxScrollW > clientW + 2) {
-        // a line overflows horizontally: shrink the font to fit it
-        MUSHAF.fs = Math.max(9, MUSHAF.fs * (clientW / maxScrollW));
-        renderMushafPage(n, attempt + 1);
-      } else if (maxScrollW < clientW * 0.97) {
-        // the widest line is narrower than the sheet: the font is too
-        // small — grow it so the line fills the width (cap 1.2x/pass,
-        // and only when the grow is more than rounding noise)
-        const grow = Math.min(1.2, clientW / Math.max(1, maxScrollW));
-        if (grow > 1.01) {
-          MUSHAF.fs = MUSHAF.fs * grow;
+      if (visualW > clientW + 2) {
+        // a line really overflows (the index `w` under-measured it,
+        // e.g. an UthmanicHafs fallback span): squeeze MORE — never
+        // shrink the font for this. Only if even the floor squeeze
+        // cannot fit it, shrink the font as a last resort.
+        MUSHAF.sx = Math.max(MUSHAF_MIN_SX, needed);
+        linesEl.style.setProperty("--msx", MUSHAF.sx.toFixed(3));
+        if (maxScrollW * MUSHAF.sx > clientW + 2) {
+          MUSHAF.fs = Math.max(9, MUSHAF.fs * 0.98);
           renderMushafPage(n, attempt + 1);
         }
       } else if (vOverflow) {
@@ -1226,6 +1264,19 @@ async function renderMushafPage(n, attempt = 0) {
         } else {
           MUSHAF.fs = Math.max(9, MUSHAF.fs * 0.98);
           renderMushafPage(n, attempt + 1);
+        }
+      } else if (visualW < clientW * 0.97) {
+        // slack: the widest line is narrower than the index predicted —
+        // grow the font (glyphs bigger; the squeeze deepens by the same
+        // factor on the next pass), capped at 1.25x the width-fit.
+        const grow = Math.min(1.1, clientW / Math.max(1, visualW));
+        if (MUSHAF.fs * grow <= (MUSHAF.fsW || MUSHAF.fs) * MUSHAF_MAX_BOOST) {
+          MUSHAF.fs = MUSHAF.fs * grow;
+          renderMushafPage(n, attempt + 1);
+        } else if (MUSHAF.sx < 0.999) {
+          // font is at its cap: use the slack to relax the squeeze instead
+          MUSHAF.sx = Math.min(1, MUSHAF.sx * grow);
+          linesEl.style.setProperty("--msx", MUSHAF.sx.toFixed(3));
         }
       }
     });
@@ -1285,14 +1336,22 @@ function updateMushafStopBtn() {
   if (!b) return;
   b.classList.toggle("active", getStops().some((st) => st.page === MUSHAF.current));
 }
-/* swipe (RTL: left = next page) + edge tap zones + tap-to-show controls.
+/* swipe (Arabic book: swipe RIGHT = next page, swipe LEFT = previous)
+   + edge tap zones + tap-to-show controls.
    v1.3.1: the old handlers lived on the small sheet only, so a swipe
    landing on the empty area around it did nothing — the main reason
    swipe "didn't work" on the phone. Now the gestures live on the whole
    mushaf view, with pointer (mouse-drag) support, a non-passive
    touchmove that claims horizontal swipes, and looser tolerances.
    v1.3.2: a tap in the middle of the page toggles the floating control
-   bar instead of doing nothing; edge taps still turn pages. */
+   bar instead of doing nothing; edge taps still turn pages.
+   v1.3.5: swipe REVERSED to feel like flipping an Arabic book: the
+   finger lifts the left page and pulls it to the right, so a rightward
+   swipe (dx > 0) turns to the NEXT page and a leftward swipe turns to
+   the PREVIOUS page. The edge taps already matched that mapping —
+   left edge = next (the next page sits on the left in an Arabic book),
+   right edge = previous — so they are UNCHANGED; swipe and taps now
+   agree with each other. */
 function mushafFlip(dir) {
   const now = Date.now();
   if (now - (mushafFlip._last || 0) < 500) return; // one flip per gesture
@@ -1323,7 +1382,7 @@ function mushafFlip(dir) {
     const t = e.changedTouches[0];
     const dx = t.clientX - sx, dy = t.clientY - sy;
     if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
-      mushafFlip(dx < 0 ? 1 : -1);
+      mushafFlip(dx > 0 ? 1 : -1); // v1.3.5: swipe RIGHT = next page (Arabic book), swipe LEFT = previous
     }
   }, { passive: true });
   /* mouse drag (desktop): same gesture, no text selection */
@@ -1336,7 +1395,7 @@ function mushafFlip(dir) {
     if (!mDown) return;
     mDown = false;
     const dx = e.clientX - mx, dy = e.clientY - my;
-    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) mushafFlip(dx < 0 ? 1 : -1);
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) mushafFlip(dx > 0 ? 1 : -1); // v1.3.5: drag RIGHT = next page
   });
   sheet.addEventListener("pointercancel", () => { mDown = false; });
   view.addEventListener("click", (e) => {
@@ -1345,7 +1404,7 @@ function mushafFlip(dir) {
     const r = sheet.getBoundingClientRect();
     const x = e.clientX - r.left;
     if (x < 0 || x > r.width) return; // outside the page — not a tap on it
-    if (x < r.width * 0.2) mushafFlip(1);       // left edge = next (RTL)
+    if (x < r.width * 0.2) mushafFlip(1);       // left edge = next (the next page sits on the left in an Arabic book; unchanged in v1.3.5 — already matched the reversed swipe)
     else if (x > r.width * 0.8) mushafFlip(-1);  // right edge = previous
     else toggleMushafControls(); // middle tap = show/hide the control bar
   });
