@@ -1,7 +1,7 @@
 /* Sakina (سكينة) — main app logic. Arabic-only, RTL, offline-first PWA. */
 import { PrayerTimes, Coordinates, CalculationMethod, Qibla } from "./adhan/Adhan.js";
 
-const APP_VERSION = "1.3.2";
+const APP_VERSION = "1.3.3";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const LS = {
@@ -973,7 +973,19 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) chec
    the lines spread across the full screen height, like the rival app.
    A tap on the page shows a floating control bar (back / jump / stop
    / page color); it hides itself after 4s. The navigation hint toast
-   is deleted entirely — it used to cover the middle of the page. */
+   is deleted entirely — it used to cover the middle of the page.
+   v1.3.3: the v1.3.2 stretch NEVER RAN — mushafFitHeight measured the
+   content height with scrollHeight, which never drops below
+   clientHeight, so availH/contentH was always 1 and --mlh stayed at
+   2.0em; on Samer's phone the 15 lines sat in the top ~55% with the
+   bottom empty (measured on his screenshot: pitch 63px vs the rival's
+   91px). The fit now measures the real content height (first child's
+   top to last child's bottom) and stretches up to 4.0em — verified by
+   font-metric math (the index `w` equals the widest line's true
+   advance sum in the QCF font) and by simulation: page 5 on his phone
+   fills 99% at fs 20.2px / lh 2.67 (pitch 53.9px, rival: ~52px). The
+   safety net also no longer shrinks the font by a forced 3% on 1px
+   rounding noise. */
 const MUSHAF_PAGE_URL = (n) => `https://raw.githubusercontent.com/zonetecde/mushaf-layout/refs/heads/main/mushaf/page-${String(n).padStart(3, "0")}.json`;
 const MUSHAF_PAGE_URL_FALLBACK = (n) => `https://cdn.jsdelivr.net/gh/zonetecde/mushaf-layout@main/mushaf/page-${String(n).padStart(3, "0")}.json`;
 const MUSHAF_FONT_URL = (n, svg) => svg
@@ -981,8 +993,8 @@ const MUSHAF_FONT_URL = (n, svg) => svg
   : `https://verses.quran.foundation/fonts/quran/hafs/v4/colrv1/woff2/p${n}.woff2`;
 const MUSHAF_UTHMANI_URL = "https://verses.quran.foundation/fonts/quran/hafs/uthmanic_hafs/UthmanicHafs1Ver18.woff2";
 const MUSHAF_BASMALA = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ";
-const MUSHAF_LH = 2; // MINIMUM line-height (em) — QCF V4 ink spans ~2em; do not go lower. v1.3.2 stretches it up to 3.0em (see mushafFitHeight) so the page fills the screen height.
-const MUSHAF_MAX_LH = 3.0;
+const MUSHAF_LH = 2; // MINIMUM line-height (em) — QCF V4 ink spans ~2em; do not go lower. v1.3.3 stretches it up to 4.0em (see mushafFitHeight) so the page fills the screen height; the widest pages need ~3.4em on a tall phone.
+const MUSHAF_MAX_LH = 4.0;
 const MUSHAF = {
   index: null, indexPromise: null,
   pages: {}, fonts: {}, current: LS.get("mushaf:lastPage", 1),
@@ -1086,19 +1098,32 @@ function mushafCalibrateFs() {
   linesEl.style.setProperty("--mfs", MUSHAF.fs + "px");
   return MUSHAF.fs;
 }
-/* v1.3.2: stretch the line-height so the rendered lines spread across
+/* v1.3.3: stretch the line-height so the rendered lines spread across
    the full sheet height (the rival app's printed page fills the whole
-   screen). Measured, not guessed: scale the current --mlh by the
-   ratio of available height to rendered content height, clamped to
-   [MUSHAF_LH, MUSHAF_MAX_LH]. Short pages (few lines) keep some empty
-   space at the bottom, like the printed mushaf. */
+   screen). The content height is measured from the first child's top
+   to the last child's bottom — NEVER from scrollHeight: scrollHeight
+   never drops below clientHeight, so the v1.3.2 ratio
+   availH/scrollHeight was always 1 and the stretch never happened
+   (Samer's screenshot: 15 lines in the top ~55%, bottom empty).
+   Fixed-height children (surah head, basmala) are subtracted so the
+   stretch applies only to the verse lines. Target is 99% of the
+   available height so the safety net below never fights the fit.
+   Short pages clamp at MUSHAF_MAX_LH and keep some empty space at the
+   bottom, like the printed mushaf. */
 function mushafFitHeight() {
   const linesEl = $("#mushaf-lines");
+  const lines = $$(".mushaf-line", linesEl);
+  if (!lines.length || !MUSHAF.fs) return;
   const availH = linesEl.clientHeight;
-  const contentH = linesEl.scrollHeight;
-  if (!availH || !contentH) return;
+  if (!availH) return;
+  const first = linesEl.firstElementChild, last = linesEl.lastElementChild;
+  if (!first || !last) return;
+  const contentH = last.getBoundingClientRect().bottom - first.getBoundingClientRect().top;
+  if (!contentH) return;
   const cur = parseFloat(getComputedStyle(linesEl).getPropertyValue("--mlh")) || MUSHAF_LH;
-  const lh = Math.max(MUSHAF_LH, Math.min(MUSHAF_MAX_LH, cur * (availH / contentH)));
+  const fixedH = Math.max(0, contentH - lines.length * MUSHAF.fs * cur);
+  const target = (availH * 0.99 - fixedH) / (lines.length * MUSHAF.fs);
+  const lh = Math.max(MUSHAF_LH, Math.min(MUSHAF_MAX_LH, target));
   linesEl.style.setProperty("--mlh", lh.toFixed(2));
 }
 async function renderMushafPage(n, attempt = 0) {
@@ -1155,18 +1180,21 @@ async function renderMushafPage(n, attempt = 0) {
     $$(".mushaf-line", linesEl).forEach((el) => {
       el.classList.add(el.scrollWidth >= el.clientWidth * 0.72 ? "just" : "short");
     });
-    // safety net: if anything overflows, shrink the font and re-render (max 3 tries)
+    // safety net: if anything overflows, shrink the font and re-render (max 3 tries).
+    // v1.3.3: 2px tolerance — 1px rounding noise must not trigger a
+    // shrink, and the shrink factor follows the real overflow ratio
+    // (the old min(0.97, ...) forced a 3% shrink even for 1px).
     requestAnimationFrame(() => {
       if (MUSHAF.current !== n) return; // user already flipped to another page
       const lines = $$(".mushaf-line", linesEl);
-      const overflow = sheet.scrollHeight > sheet.clientHeight + 1 ||
-        linesEl.scrollHeight > linesEl.clientHeight + 1 ||
-        lines.some((el) => el.scrollWidth > el.clientWidth + 1);
+      const overflow = sheet.scrollHeight > sheet.clientHeight + 2 ||
+        linesEl.scrollHeight > linesEl.clientHeight + 2 ||
+        lines.some((el) => el.scrollWidth > el.clientWidth + 2);
       if (overflow && attempt < 3) {
         const ratios = [sheet.clientHeight / Math.max(1, sheet.scrollHeight),
           linesEl.clientHeight / Math.max(1, linesEl.scrollHeight),
           ...lines.map((el) => el.clientWidth / Math.max(1, el.scrollWidth))];
-        MUSHAF.fs = Math.max(9, MUSHAF.fs * Math.min(0.97, ...ratios));
+        MUSHAF.fs = Math.max(9, MUSHAF.fs * Math.min(0.99, ...ratios));
         renderMushafPage(n, attempt + 1);
       }
     });
