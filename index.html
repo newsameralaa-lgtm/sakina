@@ -92,6 +92,10 @@
       <span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg></span>
       <b>السبحة</b><span id="tasbih-today-home">تسبيح اليوم: 0</span>
     </button>
+    <button class="tile" data-goto="mushaf">
+      <span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z"/></svg></span>
+      <b>المصحف المطبوع</b><span id="mushaf-resume-home">٦٠٤ صفحة بألوان التجويد</span>
+    </button>
   </div>
 
   <div class="section-title">ذكر الآن</div>
@@ -155,6 +159,17 @@
 <section class="view" id="view-quran">
   <h2>القرآن الكريم <small>المصحف كاملًا — ابحث باسم السورة أو بأي كلمة</small></h2>
   <div id="quran-continue"></div>
+  <div class="card" style="margin-bottom:12px" id="mushaf-entry">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+      <div><b style="font-size:16px">المصحف المطبوع</b><div style="font-size:13px;color:var(--muted);margin-top:2px">صفحات المصحف كما في الطبعة المدنية، بألوان التجويد</div></div>
+      <button class="btn gold" id="btn-open-mushaf">فتح المصحف</button>
+    </div>
+    <div id="mushaf-resume" class="hidden" style="margin-top:10px"></div>
+    <div class="btn-row" style="margin:10px 0 0">
+      <button class="btn ghost sm" id="btn-open-stops">علامات التوقف</button>
+      <button class="btn ghost sm" id="btn-open-khatmas">الختمات</button>
+    </div>
+  </div>
   <div class="search-box">
     <input type="search" id="quran-search" placeholder="ابحث عن سورة أو كلمة داخل الآيات..." aria-label="بحث في السور">
   </div>
@@ -177,6 +192,87 @@
     <button class="btn" id="surah-bookmark">حفظ موضعي</button>
     <button class="btn ghost" id="surah-back">فهرس السور</button>
   </div>
+</section>
+
+<!-- ============ PRINTED MUSHAF ============ -->
+<section class="view" id="view-mushaf">
+  <div class="mushaf-topbar">
+    <button class="btn ghost sm" id="mushaf-back">‹ رجوع</button>
+    <button class="mushaf-title-btn" id="mushaf-title-btn" title="انتقال لصفحة أو سورة أو جزء">المصحف المطبوع</button>
+    <button class="btn ghost sm" id="mushaf-add-stop">علامة توقف</button>
+  </div>
+  <div class="mushaf-sheet" id="mushaf-sheet">
+    <div class="mushaf-ribbon hidden" id="mushaf-ribbon">علامة توقف</div>
+    <div class="mushaf-jump-panel hidden" id="mushaf-jump-panel">
+      <div class="mushaf-jump">
+        <input type="number" id="mushaf-jump-page" min="1" max="604" inputmode="numeric" placeholder="صفحة">
+        <select id="mushaf-jump-surah" aria-label="السورة"><option value="">السورة…</option></select>
+        <select id="mushaf-jump-juz" aria-label="الجزء"><option value="">الجزء…</option></select>
+        <button class="btn gold sm" id="mushaf-jump-go">انتقال</button>
+      </div>
+      <div class="btn-row" style="margin:8px 0 0">
+        <button class="btn ghost sm" id="mushaf-btn-stops">علامات التوقف</button>
+        <button class="btn ghost sm" id="mushaf-btn-khatmas">الختمات</button>
+      </div>
+      <div class="mushaf-hint">اسحب يمينًا أو يسارًا، أو اضغط على طرفي الصفحة، للتنقل بين الصفحات</div>
+    </div>
+    <div class="mushaf-head">
+      <span id="mushaf-head-surah">—</span>
+      <span id="mushaf-head-juz">—</span>
+    </div>
+    <div class="mushaf-lines" id="mushaf-lines">
+      <div class="mushaf-loading">جارٍ تحميل الصفحة…</div>
+    </div>
+    <div class="mushaf-foot">
+      <span class="mushaf-page-no" id="mushaf-page-no">—</span>
+      <span class="mushaf-foot-juz" id="mushaf-foot-juz"></span>
+    </div>
+  </div>
+</section>
+
+<!-- ============ MUSHAF STOPS ============ -->
+<section class="view" id="view-mushaf-stops">
+  <h2>علامات التوقف <small>ارجع لموضعك في المصحف</small></h2>
+  <div class="btn-row" style="margin:0 0 14px">
+    <button class="btn gold" id="stops-add-current">إضافة علامة على الصفحة الحالية</button>
+    <button class="btn ghost" id="stops-back">رجوع للمصحف</button>
+  </div>
+  <div id="stops-list"></div>
+</section>
+
+<!-- ============ MUSHAF KHATMAS ============ -->
+<section class="view" id="view-mushaf-khatmas">
+  <h2>الختمات <small>وردك اليومي من صفحات المصحف</small></h2>
+  <div class="card" style="margin-bottom:14px">
+    <h3 style="font-size:16px;margin-bottom:10px">ختمة جديدة</h3>
+    <div class="set-row">
+      <div class="lbl"><b>الاسم</b><span>اختياري</span></div>
+      <input type="text" id="khatma-name" placeholder="مثال: ختمة رمضان" class="mini-input">
+    </div>
+    <div class="set-row">
+      <div class="lbl"><b>المدة</b><span>عدد الصفحات في اليوم يُحسب تلقائيًا</span></div>
+    </div>
+    <div class="tasbih-targets" id="khatma-presets" style="margin-bottom:10px">
+      <button class="chip active" data-days="30">30 يومًا</button>
+      <button class="chip" data-days="15">15 يومًا</button>
+      <button class="chip" data-days="7">7 أيام</button>
+      <button class="chip" data-days="3">3 أيام</button>
+      <button class="chip" data-days="0">مخصص</button>
+    </div>
+    <div class="set-row hidden" id="khatma-custom-row">
+      <div class="lbl"><b>صفحات في اليوم</b></div>
+      <input type="number" id="khatma-custom-ppd" min="1" max="604" value="20" class="mini-input num">
+    </div>
+    <div class="set-row">
+      <div class="lbl"><b>أبدأ من صفحة</b></div>
+      <input type="number" id="khatma-start" min="1" max="604" value="1" class="mini-input num">
+    </div>
+    <div class="btn-row" style="margin-top:6px">
+      <button class="btn gold" id="khatma-create">بدء الختمة</button>
+      <button class="btn ghost" id="khatma-back">رجوع للمصحف</button>
+    </div>
+  </div>
+  <div id="khatma-list"></div>
 </section>
 
 <!-- ============ PRAYER ============ -->

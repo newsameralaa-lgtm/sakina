@@ -5,7 +5,7 @@
    IMPORTANT: bump CACHE_NAME on EVERY release. The byte change in this
    file is what makes the browser install the new worker; without it the
    old worker keeps serving the old cached shell forever. */
-const CACHE_NAME = "sakina-v1.1.4";
+const CACHE_NAME = "sakina-v1.2.0";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -14,6 +14,7 @@ const APP_SHELL = [
   "./js/app.js",
   "./js/data/azkar.json",
   "./js/data/quran.json",
+  "./js/data/mushaf-index.json",
   "./fonts/Amiri-400.woff2",
   "./fonts/Amiri-700.woff2",
   "./fonts/Cairo-400.woff2",
@@ -79,6 +80,27 @@ self.addEventListener("fetch", (event) => {
   }
   // Same-origin: cache-first, then network (and cache the fresh copy)
   if (url.origin === self.location.origin) {
+    event.respondWith(
+      caches.match(req).then((cached) => {
+        if (cached) return cached;
+        return fetch(req).then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+          }
+          return res;
+        });
+      })
+    );
+    return;
+  }
+  // Mushaf assets (cross-origin, CORS *): cache-first so visited pages
+  // work offline — QCF fonts + page-layout JSONs, only these paths.
+  const isMushafAsset =
+    (url.hostname === "verses.quran.foundation" && url.pathname.startsWith("/fonts/quran/")) ||
+    (url.hostname === "raw.githubusercontent.com" && url.pathname.startsWith("/zonetecde/mushaf-layout/")) ||
+    (url.hostname === "cdn.jsdelivr.net" && url.pathname.startsWith("/gh/zonetecde/mushaf-layout/"));
+  if (isMushafAsset) {
     event.respondWith(
       caches.match(req).then((cached) => {
         if (cached) return cached;
