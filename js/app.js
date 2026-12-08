@@ -1,7 +1,7 @@
 /* Sakina (سكينة) — main app logic. Arabic-only, RTL, offline-first PWA. */
 import { PrayerTimes, Coordinates, CalculationMethod, Qibla } from "./adhan/Adhan.js";
 
-const APP_VERSION = "1.3.5";
+const APP_VERSION = "1.3.6";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const LS = {
@@ -997,7 +997,21 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) chec
    width-fit. Swipe is REVERSED: swipe right (finger left→right) = next
    page, swipe left = previous page — like lifting the left page of an
    Arabic book. Edge taps already matched that mapping (left edge =
-   next, right edge = previous) and are unchanged. */
+   next, right edge = previous) and are unchanged.
+   v1.3.6: the v1.3.5 container squeeze BROKE the page on Samer's phone
+   (page 5: a centered narrower column with empty margins on BOTH
+   sides, and the ends of lines clipped). Two causes in one mechanism:
+   (1) `.mushaf-line { overflow: hidden }` clipped each line's text at
+   the box edge BEFORE the transform — at the boosted font the widest
+   line is ~18% wider than the box, so its left end (the RTL overflow
+   side) was cut off; (2) the container scaleX(0.847) about center then
+   shrank EVERYTHING — including lines justification had already
+   stretched to fill the box — to 85% of the width, centered. The
+   squeeze is now PER LINE (mushafFitWidth): each line's own scaleX
+   from its measured scrollWidth, origin at the RIGHT edge (the RTL
+   anchor), so every line spans the full width exactly and nothing is
+   clipped. The v1.3.5 swipe direction (right = next page) is
+   unchanged. */
 const MUSHAF_PAGE_URL = (n) => `https://raw.githubusercontent.com/zonetecde/mushaf-layout/refs/heads/main/mushaf/page-${String(n).padStart(3, "0")}.json`;
 const MUSHAF_PAGE_URL_FALLBACK = (n) => `https://cdn.jsdelivr.net/gh/zonetecde/mushaf-layout@main/mushaf/page-${String(n).padStart(3, "0")}.json`;
 const MUSHAF_FONT_URL = (n, svg) => svg
@@ -1007,7 +1021,7 @@ const MUSHAF_UTHMANI_URL = "https://verses.quran.foundation/fonts/quran/hafs/uth
 const MUSHAF_BASMALA = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ";
 const MUSHAF_LH = 2; // MINIMUM line-height (em) — QCF V4 ink spans ~2em; do not go lower. v1.3.3 stretches it up to 4.0em (see mushafFitHeight) so the page fills the screen height; the widest pages need ~3.4em on a tall phone.
 const MUSHAF_MAX_LH = 4.0;
-const MUSHAF_BOOST = 1.18; // v1.3.5: font boost over the QCF width-fit max — the user asked for bigger glyphs and accepts the squeeze (see --msx). ~23-24px on his phone instead of ~20px.
+const MUSHAF_BOOST = 1.18; // v1.3.5: font boost over the QCF width-fit max — the user asked for bigger glyphs and accepts the squeeze (per line since v1.3.6, see mushafFitWidth). ~23-24px on his phone instead of ~20px.
 const MUSHAF_MIN_SX = 0.8; // v1.3.5: never squeeze the lines narrower than this (never distort the letters more than ~20%).
 const MUSHAF_MAX_BOOST = 1.25; // v1.3.5: hard cap on the font vs the width-fit, even when a page has slack.
 const MUSHAF = {
@@ -1015,7 +1029,6 @@ const MUSHAF = {
   pages: {}, fonts: {}, current: LS.get("mushaf:lastPage", 1),
   fs: null, // font-size in px, calibrated per page (see mushafCalibrateFs)
   fsW: null, // the true QCF width-fit font for this page (no boost)
-  sx: 1, // v1.3.5: uniform horizontal squeeze applied to #mushaf-lines (--msx); 1 = no squeeze
   uthmaniLoaded: false, uthmaniPromise: null,
 };
 
@@ -1100,17 +1113,58 @@ function mushafPageOfAyah(s, a) {
    v1.3.2: recalibrated on EVERY page render (attempt 0), not once per
    session, so each page is as large as its own lines allow.
    v1.3.5: the font is MUSHAF_BOOST (~18%) BIGGER than the width-fit
-   and the lines are squeezed back to the width by a UNIFORM scaleX
-   (MUSHAF.sx = fsW / fs, applied as --msx on #mushaf-lines) — same
-   squeeze for every line, so the glyph shapes stay consistent and the
-   page still fills the width exactly. The squeeze is horizontal only:
-   diacritics keep their vertical positions and their relative
-   positions to their base letters, so nothing collides; the squeeze
-   floor (MUSHAF_MIN_SX) caps the distortion at ~20%. */
+   and the lines were squeezed back to the width by a UNIFORM scaleX
+   (--msx) on #mushaf-lines.
+   v1.3.6: the v1.3.5 container squeeze BROKE the page (Samer's
+   screenshot, page 5: a centered narrower column with empty margins
+   on both sides, and the ends of lines clipped). `.mushaf-line {
+   overflow: hidden }` clipped each line's text at the box edge before
+   the transform, and the container scaleX(0.847) about center then
+   shrank every line — including ones justification had already
+   stretched to fill the box — to 85% of the width, centered. The
+   squeeze is now PER LINE (mushafFitWidth): each line gets its own
+   scaleX from its measured scrollWidth, origin at the RIGHT edge (the
+   RTL anchor), so every line spans the full width exactly and nothing
+   is ever clipped. The squeeze is horizontal only: diacritics keep
+   their vertical positions and their relative positions to their base
+   letters, so nothing collides; the floor (MUSHAF_MIN_SX) caps the
+   distortion at ~20%. */
 function applyMushafFont() {
   const linesEl = $("#mushaf-lines");
   linesEl.style.setProperty("--mfs", MUSHAF.fs + "px");
-  linesEl.style.setProperty("--msx", MUSHAF.sx.toFixed(3));
+}
+/* the horizontal squeeze for ONE line: 1 when the line already fits
+   (a justified line fills the box by itself, so its scrollWidth ==
+   clientWidth), smaller when its natural width overflows the box.
+   Floored at MUSHAF_MIN_SX — below that the font itself must shrink
+   (see the correction pass in renderMushafPage). */
+function mushafLineSx(el, clientW) {
+  return Math.max(MUSHAF_MIN_SX, Math.min(1, clientW / Math.max(1, el.scrollWidth)));
+}
+/* v1.3.6: shrink each overflowing line back into the box with its own
+   scaleX, origin at the RIGHT edge (the RTL anchor — the text starts
+   at the right and overflows to the left, so scaling about the right
+   edge pulls the left end in exactly to the box edge). Lines that fit
+   get no transform. Runs AFTER the just/short classification, because
+   justification changes scrollWidth (a justified line reports
+   scrollWidth == clientWidth and needs no squeeze). Idempotent:
+   transforms never change scrollWidth, so re-running it is a no-op.
+   The lines must NOT have overflow:hidden (see the CSS) — it would
+   clip the text before the scale can pull it back in. */
+function mushafFitWidth() {
+  const linesEl = $("#mushaf-lines");
+  const clientW = linesEl.clientWidth;
+  if (!clientW) return;
+  $$(".mushaf-line", linesEl).forEach((el) => {
+    const sx = mushafLineSx(el, clientW);
+    if (sx < 0.999) {
+      el.style.transform = `scaleX(${sx.toFixed(3)})`;
+      el.style.transformOrigin = "right center";
+    } else {
+      el.style.transform = "";
+      el.style.transformOrigin = "";
+    }
+  });
 }
 function mushafCalibrateFs() {
   const linesEl = $("#mushaf-lines");
@@ -1126,7 +1180,6 @@ function mushafCalibrateFs() {
   const fsH = availH / (15 * MUSHAF_LH);
   MUSHAF.fsW = fsW;
   MUSHAF.fs = Math.max(9, Math.min(fsW * MUSHAF_BOOST, fsH));
-  MUSHAF.sx = Math.max(MUSHAF_MIN_SX, Math.min(1, fsW / MUSHAF.fs));
   applyMushafFont();
   return MUSHAF.fs;
 }
@@ -1206,12 +1259,15 @@ async function renderMushafPage(n, attempt = 0) {
     /* v1.3.2: calibrate the font for THIS page on every render, then
        stretch the line-height so the page fills the screen height. */
     if (attempt === 0) mushafCalibrateFs();
-    else applyMushafFont(); // re-apply --mfs AND --msx (the element keeps its style, but be explicit)
+    else applyMushafFont(); // re-apply --mfs (the element keeps its style, but be explicit)
     mushafFitHeight();
     // justify long lines, center short ones (measured without justification)
     $$(".mushaf-line", linesEl).forEach((el) => {
       el.classList.add(el.scrollWidth >= el.clientWidth * 0.72 ? "just" : "short");
     });
+    // v1.3.6: per-line horizontal squeeze — every line spans the full
+    // width exactly, nothing clipped (see mushafFitWidth).
+    mushafFitWidth();
     // v1.3.4: two-sided fit correction. Measured on Samer's phone the
     // font ran ~12% BELOW its own width-fit (the widest line spanned
     // only ~81% of the screen while the rival's spans ~91%): the old
@@ -1224,12 +1280,13 @@ async function renderMushafPage(n, attempt = 0) {
     // fixed by tightening the line-height (the stretch variable),
     // never by shrinking the font — except as a last resort when --mlh
     // is already at its 2.0 minimum. Max 4 correction passes.
-    // v1.3.5: the correction is SQUEEZE-AWARE. The font is deliberately
-    // ~18% bigger than the width-fit and the lines are squeezed by
-    // --msx, so the raw scrollWidth of the widest line is ~18% WIDER
-    // than the sheet — comparing it directly against clientW would
-    // shrink the font straight back to the width-fit. Compare the
-    // SQUEEZED (visual) width instead: visualW = scrollWidth * sx.
+    // v1.3.6: the correction is PER-LINE-SQUEEZE-AWARE. The font is
+    // deliberately ~18% bigger than the width-fit and each overflowing
+    // line is squeezed by its OWN scaleX (see mushafFitWidth), so the
+    // raw scrollWidth of the widest line is ~18% WIDER than the sheet
+    // — comparing it directly against clientW would shrink the font
+    // straight back to the width-fit. Compare the SQUEEZED (visual)
+    // width instead: visualW = scrollWidth * that line's own scale.
     requestAnimationFrame(() => {
       if (MUSHAF.current !== n) return; // user already flipped to another page
       if (attempt >= 4) return;
@@ -1237,22 +1294,15 @@ async function renderMushafPage(n, attempt = 0) {
       if (!lines.length || !MUSHAF.fs) return;
       const clientW = linesEl.clientWidth;
       if (!clientW) return;
-      const maxScrollW = Math.max(...lines.map((el) => el.scrollWidth));
-      const visualW = maxScrollW * MUSHAF.sx; // what the user actually sees
-      const needed = clientW / Math.max(1, maxScrollW); // the sx that exactly fills at this font size
+      const visualW = Math.max(...lines.map((el) => el.scrollWidth * mushafLineSx(el, clientW)));
       const vOverflow = sheet.scrollHeight > sheet.clientHeight + 2 ||
         linesEl.scrollHeight > linesEl.clientHeight + 2;
       if (visualW > clientW + 2) {
-        // a line really overflows (the index `w` under-measured it,
-        // e.g. an UthmanicHafs fallback span): squeeze MORE — never
-        // shrink the font for this. Only if even the floor squeeze
-        // cannot fit it, shrink the font as a last resort.
-        MUSHAF.sx = Math.max(MUSHAF_MIN_SX, needed);
-        linesEl.style.setProperty("--msx", MUSHAF.sx.toFixed(3));
-        if (maxScrollW * MUSHAF.sx > clientW + 2) {
-          MUSHAF.fs = Math.max(9, MUSHAF.fs * 0.98);
-          renderMushafPage(n, attempt + 1);
-        }
+        // a line still overflows even at the floor squeeze (0.8) — the
+        // index `w` under-measured it (e.g. an UthmanicHafs fallback
+        // span): shrink the font as a last resort.
+        MUSHAF.fs = Math.max(9, MUSHAF.fs * 0.98);
+        renderMushafPage(n, attempt + 1);
       } else if (vOverflow) {
         // too tall: tighten the line-height, not the font
         const curLh = parseFloat(getComputedStyle(linesEl).getPropertyValue("--mlh")) || MUSHAF_LH;
@@ -1266,17 +1316,15 @@ async function renderMushafPage(n, attempt = 0) {
           renderMushafPage(n, attempt + 1);
         }
       } else if (visualW < clientW * 0.97) {
-        // slack: the widest line is narrower than the index predicted —
-        // grow the font (glyphs bigger; the squeeze deepens by the same
-        // factor on the next pass), capped at 1.25x the width-fit.
+        // slack: no line overflows — the widest line is narrower than
+        // the index predicted. Grow the font (glyphs bigger), capped at
+        // 1.25x the width-fit. (There is no container squeeze to relax
+        // anymore — per-line scales are recomputed fresh on every
+        // render, so slack can only mean "grow the font".)
         const grow = Math.min(1.1, clientW / Math.max(1, visualW));
         if (MUSHAF.fs * grow <= (MUSHAF.fsW || MUSHAF.fs) * MUSHAF_MAX_BOOST) {
           MUSHAF.fs = MUSHAF.fs * grow;
           renderMushafPage(n, attempt + 1);
-        } else if (MUSHAF.sx < 0.999) {
-          // font is at its cap: use the slack to relax the squeeze instead
-          MUSHAF.sx = Math.min(1, MUSHAF.sx * grow);
-          linesEl.style.setProperty("--msx", MUSHAF.sx.toFixed(3));
         }
       }
     });
