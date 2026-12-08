@@ -462,8 +462,8 @@ body.mushaf-open #view-mushaf { background: #fffdf6; }
 /* the page itself: no border, no radius, no shadow — it IS the screen */
 .mushaf-sheet { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--parchment); padding: max(10px, env(safe-area-inset-top)) 10px max(12px, env(safe-area-inset-bottom)); overflow: hidden; }
 .mushaf-head { display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 600; color: var(--ink); padding-bottom: 8px; }
-.mushaf-lines { flex: 1; min-height: 0; display: flex; flex-direction: column; transform: scaleX(var(--msx, 1)); transform-origin: center; /* v1.3.5: uniform horizontal squeeze so the ~18% bigger font still fills the width exactly; centered so the text block stays in the middle of the page */ }
-.mushaf-line { line-height: var(--mlh, 2); overflow: hidden; white-space: nowrap; font-size: var(--mfs, 18px); }
+.mushaf-lines { flex: 1; min-height: 0; display: flex; flex-direction: column; /* v1.3.6: NO container scaleX anymore — the v1.3.5 uniform squeeze shrank every line to 85% width centered (empty margins both sides) and the per-line overflow:hidden had already clipped the line ends. The squeeze is per line now (see mushafFitWidth in app.js). */ }
+.mushaf-line { line-height: var(--mlh, 2); overflow: visible; white-space: nowrap; font-size: var(--mfs, 18px); /* v1.3.6: NEVER overflow:hidden here — it clipped the line ends before the per-line scaleX could shrink them back into the box; the sheet's own overflow:hidden still contains the page. */ }
 .mushaf-line.just { text-align: justify; text-align-last: justify; }
 .mushaf-line.short { text-align: center; }
 .mushaf-line .fb { font-family: "UthmanicHafs", var(--font-dhikr); }
