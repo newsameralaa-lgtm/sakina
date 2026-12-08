@@ -1,7 +1,7 @@
 /* Sakina (سكينة) — main app logic. Arabic-only, RTL, offline-first PWA. */
 import { PrayerTimes, Coordinates, CalculationMethod, Qibla } from "./adhan/Adhan.js";
 
-const APP_VERSION = "1.1.4";
+const APP_VERSION = "1.2.0";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const LS = {
@@ -90,7 +90,10 @@ function showView(name, push = true) {
   window.scrollTo({ top: 0 });
   currentView = name;
   if (push) { try { history.pushState({ view: name }, ""); } catch {} }
-  if (name === "quran") renderSurahList();
+  if (name === "quran") { renderSurahList(); updateMushafResume(); }
+  if (name === "mushaf") renderMushafPage(MUSHAF.current);
+  if (name === "mushaf-stops") renderStops();
+  if (name === "mushaf-khatmas") renderKhatmas();
   if (name === "prayer") renderPrayer();
   if (name === "favorites") renderFavorites();
   if (name === "tasbih") renderTasbih();
@@ -602,7 +605,7 @@ function renderSurahList() {
         const full = ornate(h.t);
         const snippet = full.length > 140 ? full.slice(0, 140) + "…" : full;
         b.innerHTML = `<div class="hit-meta">سورة ${h.name} • آية ${h.a.toLocaleString("ar-EG")}</div><div class="hit-text">${snippet}</div>`;
-        b.addEventListener("click", () => openSurah(h.s, h.a));
+        b.addEventListener("click", () => openMushafForAyah(h.s, h.a));
         wrap.appendChild(b);
       }
     }
@@ -681,8 +684,8 @@ $("#set-city").addEventListener("change", (e) => {
 });
 $("#btn-check-update").addEventListener("click", () => checkForUpdate(true));
 $("#btn-reset-data").addEventListener("click", () => {
-  if (!confirm("سيتم مسح المفضلة والتسبيح والتقدم المحفوظ. متابعة؟")) return;
-  ["favorites", "tasbih", "progress", "quran-bookmark", "settings"].forEach((k) => localStorage.removeItem("sakina:" + k));
+  if (!confirm("سيتم مسح المفضلة والتسبيح والتقدم المحفوظ وعلامات التوقف والختمات. متابعة؟")) return;
+  ["favorites", "tasbih", "progress", "quran-bookmark", "settings", "mushaf:stops", "mushaf:khatmas", "mushaf:lastPage"].forEach((k) => localStorage.removeItem("sakina:" + k));
   location.reload();
 });
 
@@ -741,6 +744,425 @@ async function checkForUpdate(manual = false) {
   } catch { if (manual) toast("تعذر التحقق من التحديث — تحقق من الاتصال"); }
 }
 
+/* ---------------- printed mushaf (v1.2.0) ----------------
+   Pages follow the printed Madani mushaf exactly: layout JSONs from
+   zonetecde/mushaf-layout, glyphs from the QCF V4 COLRv1 color font
+   (tajweed colors, one font file per page; OT-SVG fallback for
+   Firefox). Quran text is rendered verbatim from the dataset's qpcV2
+   glyphs — never edited, reordered or truncated.
+   Fixed-size layout: ONE global font-size, calibrated to the widest
+   line of all 604 pages (index.maxLineW) and to the sheet height, so
+   the page container never changes size between pages. Short pages
+   leave empty space below, like the printed mushaf. A runtime safety
+   net re-measures after render and shrinks the font if a line or the
+   sheet ever overflows. */
+const MUSHAF_PAGE_URL = (n) => `https://raw.githubusercontent.com/zonetecde/mushaf-layout/refs/heads/main/mushaf/page-${String(n).padStart(3, "0")}.json`;
+const MUSHAF_PAGE_URL_FALLBACK = (n) => `https://cdn.jsdelivr.net/gh/zonetecde/mushaf-layout@main/mushaf/page-${String(n).padStart(3, "0")}.json`;
+const MUSHAF_FONT_URL = (n, svg) => svg
+  ? `https://verses.quran.foundation/fonts/quran/hafs/v4/ot-svg/light/woff2/p${n}.woff2`
+  : `https://verses.quran.foundation/fonts/quran/hafs/v4/colrv1/woff2/p${n}.woff2`;
+const MUSHAF_UTHMANI_URL = "https://verses.quran.foundation/fonts/quran/hafs/uthmanic_hafs/UthmanicHafs1Ver18.woff2";
+const MUSHAF_BASMALA = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ";
+const MUSHAF_LH = 2; // line-height (em) — QCF V4 ink spans ~2em; do not go lower
+const MUSHAF = {
+  index: null, indexPromise: null,
+  pages: {}, fonts: {}, current: LS.get("mushaf:lastPage", 1),
+  fs: null, // global font-size in px (calibrated once per session)
+  uthmaniLoaded: false, uthmaniPromise: null,
+  hintShown: false,
+};
+
+async function loadMushafIndex() {
+  if (MUSHAF.index) return MUSHAF.index;
+  if (!MUSHAF.indexPromise) {
+    MUSHAF.indexPromise = fetch("./js/data/mushaf-index.json").then((r) => {
+      if (!r.ok) throw new Error("index " + r.status);
+      return r.json();
+    }).then((d) => { MUSHAF.index = d; return d; });
+  }
+  return MUSHAF.indexPromise;
+}
+async function loadMushafPageData(n) {
+  if (MUSHAF.pages[n]) return MUSHAF.pages[n];
+  let res = null;
+  try { res = await fetch(MUSHAF_PAGE_URL(n)); } catch { res = null; }
+  if (!res || !res.ok) {
+    try { res = await fetch(MUSHAF_PAGE_URL_FALLBACK(n)); } catch { res = null; }
+  }
+  if (!res || !res.ok) throw new Error("page " + n + " unavailable");
+  const data = await res.json();
+  MUSHAF.pages[n] = data;
+  return data;
+}
+const isFirefox = () => /firefox/i.test(navigator.userAgent || "");
+async function loadMushafFont(n) {
+  if (MUSHAF.fonts[n]) return MUSHAF.fonts[n];
+  const fam = "QCF-P" + n;
+  const p = (async () => {
+    const tries = isFirefox() ? [true, false] : [false, true];
+    for (const svg of tries) {
+      try {
+        const ff = new FontFace(fam, `url(${MUSHAF_FONT_URL(n, svg)})`, { display: "swap" });
+        await ff.load();
+        document.fonts.add(ff);
+        return fam;
+      } catch { /* try the other format */ }
+    }
+    throw new Error("font " + n + " unavailable");
+  })();
+  MUSHAF.fonts[n] = p;
+  return p;
+}
+async function loadUthmaniFont() {
+  if (MUSHAF.uthmaniLoaded) return;
+  if (!MUSHAF.uthmaniPromise) {
+    MUSHAF.uthmaniPromise = (async () => {
+      try {
+        const ff = new FontFace("UthmanicHafs", `url(${MUSHAF_UTHMANI_URL})`, { display: "swap" });
+        await ff.load();
+        document.fonts.add(ff);
+        MUSHAF.uthmaniLoaded = true;
+      } catch { /* fallback spans fall back to Amiri */ }
+    })();
+  }
+  return MUSHAF.uthmaniPromise;
+}
+/* ayah -> mushaf page (binary search over the index ranges) */
+function mushafPageOfAyah(s, a) {
+  const idx = MUSHAF.index && MUSHAF.index.index;
+  if (!idx) return null;
+  const t = s * 1000 + a;
+  let lo = 0, hi = idx.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const e = idx[mid];
+    const f = e.f[0] * 1000 + e.f[1], l = e.l[0] * 1000 + e.l[1];
+    if (t < f) hi = mid - 1;
+    else if (t > l) lo = mid + 1;
+    else return e.p;
+  }
+  return null;
+}
+/* one global font-size for every page: width-fit vs the widest line of
+   all 604 pages, and height-fit vs 15 lines in the sheet */
+function mushafCalibrateFs() {
+  const linesEl = $("#mushaf-lines");
+  const sheet = $("#mushaf-sheet");
+  const idx = MUSHAF.index;
+  const textW = Math.max(120, linesEl.clientWidth);
+  const fsW = (textW * idx.upem) / idx.maxLineW;
+  const headH = $(".mushaf-head").offsetHeight || 30;
+  const footH = $(".mushaf-foot").offsetHeight || 50;
+  const availH = Math.max(120, sheet.clientHeight - headH - footH - 18);
+  const fsH = availH / (15 * MUSHAF_LH);
+  MUSHAF.fs = Math.max(9, Math.min(fsW, fsH));
+  linesEl.style.setProperty("--mfs", MUSHAF.fs + "px");
+  return MUSHAF.fs;
+}
+async function renderMushafPage(n, attempt = 0) {
+  n = Math.max(1, Math.min(604, n | 0));
+  const linesEl = $("#mushaf-lines");
+  const sheet = $("#mushaf-sheet");
+  MUSHAF.current = n;
+  linesEl.innerHTML = `<div class="mushaf-loading">جارٍ تحميل الصفحة ${n.toLocaleString("ar-EG")}…</div>`;
+  $("#mushaf-page-no").textContent = "—";
+  $("#mushaf-head-surah").textContent = "—";
+  $("#mushaf-head-juz").textContent = "—";
+  $("#mushaf-foot-juz").textContent = "";
+  try {
+    const [idx, data] = await Promise.all([loadMushafIndex(), loadMushafPageData(n)]);
+    await loadMushafFont(n);
+    const entry = idx.index[n - 1];
+    const fb = (idx.fb && idx.fb[String(n)]) || [];
+    const fbSet = new Set(fb.map(([ln, wi]) => ln + ":" + wi));
+    if (fb.length) await loadUthmaniFont();
+    await loadQuran();
+    const surahNames = [...new Set(entry.s.map((sn) => QURAN.surahs[sn - 1].name))];
+    $("#mushaf-head-surah").textContent = surahNames.length === 1 ? "سورة " + surahNames[0] : "سور: " + surahNames.join("، ");
+    const hizb = entry.q ? Math.ceil(entry.q / 4) : null;
+    $("#mushaf-head-juz").textContent = "الجزء " + entry.j.toLocaleString("ar-EG") + (hizb ? "، ربع الحزب " + hizb.toLocaleString("ar-EG") : "");
+    const fam = "QCF-P" + n;
+    let html = "";
+    data.lines.forEach((line, li) => {
+      if (line.type === "surah-header") {
+        // the surah that starts here: the next line with a verse range
+        let sn = entry.s[0];
+        for (let k = li + 1; k < data.lines.length; k++) {
+          const vr = data.lines[k].verseRange;
+          if (vr) { sn = parseInt(vr.split(":")[0], 10); break; }
+        }
+        const name = QURAN.surahs[sn - 1] ? QURAN.surahs[sn - 1].name : "";
+        html += `<div class="mushaf-surah-head">سورة ${name}</div>`;
+      } else if (line.type === "basmala") {
+        html += `<div class="mushaf-basmala">${MUSHAF_BASMALA}</div>`;
+      } else {
+        const words = line.words || [];
+        const parts = words.map((w, wi) => {
+          const g = w.qpcV2 || "";
+          return fbSet.has(line.line + ":" + wi) ? `<span class="fb">${w.word || g}</span>` : g;
+        });
+        html += `<div class="mushaf-line" style="font-family:'${fam}'">${parts.join(" ")}</div>`;
+      }
+    });
+    linesEl.innerHTML = html;
+    if (MUSHAF.fs == null) mushafCalibrateFs();
+    else linesEl.style.setProperty("--mfs", MUSHAF.fs + "px");
+    // justify long lines, center short ones (measured without justification)
+    $$(".mushaf-line", linesEl).forEach((el) => {
+      el.classList.add(el.scrollWidth >= el.clientWidth * 0.72 ? "just" : "short");
+    });
+    // safety net: if anything overflows, shrink the font and re-render (max 3 tries)
+    requestAnimationFrame(() => {
+      if (MUSHAF.current !== n) return; // user already flipped to another page
+      const lines = $$(".mushaf-line", linesEl);
+      const overflow = sheet.scrollHeight > sheet.clientHeight + 1 ||
+        linesEl.scrollHeight > linesEl.clientHeight + 1 ||
+        lines.some((el) => el.scrollWidth > el.clientWidth + 1);
+      if (overflow && attempt < 3) {
+        const ratios = [sheet.clientHeight / Math.max(1, sheet.scrollHeight),
+          linesEl.clientHeight / Math.max(1, linesEl.scrollHeight),
+          ...lines.map((el) => el.clientWidth / Math.max(1, el.scrollWidth))];
+        MUSHAF.fs = Math.max(9, MUSHAF.fs * Math.min(0.97, ...ratios));
+        renderMushafPage(n, attempt + 1);
+      }
+    });
+    $("#mushaf-page-no").textContent = n.toLocaleString("ar-EG");
+    $("#mushaf-foot-juz").textContent = "الجزء " + entry.j.toLocaleString("ar-EG");
+    $("#mushaf-ribbon").classList.toggle("hidden", !getStops().some((st) => st.page === n));
+    LS.set("mushaf:lastPage", n);
+    updateMushafResume();
+  } catch (err) {
+    linesEl.innerHTML = `<div class="mushaf-error">تعذّر تحميل الصفحة ${n.toLocaleString("ar-EG")}<br>تحقق من الاتصال — الصفحات تُحفظ على جهازك بعد أول عرض لها.<br><button class="btn gold sm" id="mushaf-retry">إعادة المحاولة</button></div>`;
+    const rb = $("#mushaf-retry");
+    if (rb) rb.addEventListener("click", () => renderMushafPage(n));
+  }
+}
+function openMushaf(page) {
+  MUSHAF.current = page || LS.get("mushaf:lastPage", 1) || 1;
+  showView("mushaf");
+  if (!MUSHAF.hintShown) {
+    MUSHAF.hintShown = true;
+    setTimeout(() => toast("اسحب يمينًا أو يسارًا للتنقل بين الصفحات — واضغط على عنوان «المصحف المطبوع» للانتقال لصفحة أو سورة أو جزء"), 600);
+  }
+}
+async function openMushafForAyah(s, a) {
+  try {
+    await loadMushafIndex();
+    const p = mushafPageOfAyah(s, a);
+    if (p) { openMushaf(p); return; }
+  } catch {}
+  openSurah(s, a); // fallback: the surah reader
+}
+/* swipe (RTL: left = next page) + edge tap zones */
+(function initMushafGestures() {
+  const sheet = $("#mushaf-sheet");
+  let sx = 0, sy = 0, lastSwipe = 0;
+  sheet.addEventListener("touchstart", (e) => {
+    const t = e.changedTouches[0];
+    sx = t.clientX; sy = t.clientY;
+  }, { passive: true });
+  sheet.addEventListener("touchend", (e) => {
+    const t = e.changedTouches[0];
+    const dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Math.abs(dx) > 50 && Math.abs(dy) < 80) {
+      lastSwipe = Date.now();
+      renderMushafPage(MUSHAF.current + (dx < 0 ? 1 : -1));
+    }
+  }, { passive: true });
+  sheet.addEventListener("click", (e) => {
+    if (Date.now() - lastSwipe < 500) return; // ignore the synthetic click after a swipe
+    if (e.target.closest(".mushaf-jump-panel, .mushaf-ribbon, button")) return;
+    const r = sheet.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    if (x < r.width * 0.2) renderMushafPage(MUSHAF.current + 1);       // left edge = next (RTL)
+    else if (x > r.width * 0.8) renderMushafPage(MUSHAF.current - 1);  // right edge = previous
+  });
+})();
+$("#mushaf-back").addEventListener("click", () => showView("quran"));
+$("#mushaf-title-btn").addEventListener("click", () => {
+  const p = $("#mushaf-jump-panel");
+  p.classList.toggle("hidden");
+  if (!p.classList.contains("hidden")) populateMushafJump();
+});
+$("#mushaf-add-stop").addEventListener("click", () => addMushafStop(MUSHAF.current));
+let mushafJumpPopulated = false;
+async function populateMushafJump() {
+  const idx = await loadMushafIndex();
+  await loadQuran();
+  const ss = $("#mushaf-jump-surah");
+  if (!mushafJumpPopulated) {
+    for (const s of QURAN.surahs) {
+      const o = document.createElement("option");
+      o.value = idx.surahFirst[String(s.n)];
+      o.textContent = s.n + " — " + s.name;
+      ss.appendChild(o);
+    }
+    const js = $("#mushaf-jump-juz");
+    for (let j = 1; j <= 30; j++) {
+      const o = document.createElement("option");
+      o.value = idx.juzFirst[String(j)];
+      o.textContent = "الجزء " + j;
+      js.appendChild(o);
+    }
+    mushafJumpPopulated = true;
+  }
+  $("#mushaf-jump-page").value = MUSHAF.current;
+  ss.value = "";
+  $("#mushaf-jump-juz").value = "";
+}
+$("#mushaf-jump-go").addEventListener("click", () => {
+  const pg = parseInt($("#mushaf-jump-page").value, 10);
+  const sv = parseInt($("#mushaf-jump-surah").value, 10);
+  const jv = parseInt($("#mushaf-jump-juz").value, 10);
+  const target = (!isNaN(pg) && pg >= 1 && pg <= 604) ? pg : (!isNaN(sv) ? sv : (!isNaN(jv) ? jv : null));
+  if (!target) { toast("اكتب رقم صفحة أو اختر سورة أو جزءًا"); return; }
+  $("#mushaf-jump-panel").classList.add("hidden");
+  renderMushafPage(target);
+});
+/* resume banner (Quran screen card + home tile) */
+function updateMushafResume() {
+  const last = LS.get("mushaf:lastPage", 0);
+  const home = $("#mushaf-resume-home");
+  if (home) home.textContent = last ? "أكمل من صفحة " + last.toLocaleString("ar-EG") : "٦٠٤ صفحة بألوان التجويد";
+  const box = $("#mushaf-resume");
+  if (!box) return;
+  if (!last) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+  box.classList.remove("hidden");
+  box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+    <span style="font-size:14px">أكمل من حيث توقفت — صفحة <b>${last.toLocaleString("ar-EG")}</b></span>
+    <button class="btn small gold" id="btn-mushaf-resume">متابعة</button></div>`;
+  $("#btn-mushaf-resume").addEventListener("click", () => openMushaf(last));
+}
+$("#btn-open-mushaf").addEventListener("click", () => openMushaf());
+$("#btn-open-stops").addEventListener("click", () => showView("mushaf-stops"));
+$("#btn-open-khatmas").addEventListener("click", () => showView("mushaf-khatmas"));
+$("#mushaf-btn-stops").addEventListener("click", () => { $("#mushaf-jump-panel").classList.add("hidden"); showView("mushaf-stops"); });
+$("#mushaf-btn-khatmas").addEventListener("click", () => { $("#mushaf-jump-panel").classList.add("hidden"); showView("mushaf-khatmas"); });
+/* re-calibrate the fixed font-size if the viewport changes size */
+let mushafResizeT = null;
+window.addEventListener("resize", () => {
+  if (currentView !== "mushaf") return;
+  clearTimeout(mushafResizeT);
+  mushafResizeT = setTimeout(() => { MUSHAF.fs = null; renderMushafPage(MUSHAF.current); }, 250);
+});
+
+/* ---------------- mushaf stops (علامات توقف) ---------------- */
+const getStops = () => LS.get("mushaf:stops", []);
+const saveStops = (arr) => LS.set("mushaf:stops", arr);
+function addMushafStop(page) {
+  const stops = getStops();
+  if (stops.some((st) => st.page === page)) { toast("هذه الصفحة محفوظة كعلامة توقف بالفعل"); return; }
+  const answer = prompt("اسم العلامة (اختياري):", "صفحة " + page.toLocaleString("ar-EG"));
+  if (answer === null) return; // cancelled
+  const name = answer.trim() || ("صفحة " + page.toLocaleString("ar-EG"));
+  stops.push({ id: Date.now(), page, name, at: todayKey() });
+  stops.sort((a, b) => a.page - b.page);
+  saveStops(stops);
+  $("#mushaf-ribbon").classList.remove("hidden");
+  toast("تمت إضافة علامة التوقف — " + name);
+}
+async function renderStops() {
+  const stops = getStops();
+  const wrap = $("#stops-list");
+  if (!stops.length) {
+    wrap.innerHTML = `<div class="empty">لا توجد علامات توقف بعد — افتح المصحف واضغط «علامة توقف» على أي صفحة</div>`;
+    return;
+  }
+  await Promise.all([loadMushafIndex(), loadQuran()]);
+  wrap.innerHTML = "";
+  for (const st of stops) {
+    const e = MUSHAF.index.index[st.page - 1];
+    const surah = e ? QURAN.surahs[e.f[0] - 1].name : "";
+    const row = document.createElement("div");
+    row.className = "stop-row";
+    row.innerHTML = `<div><b>${st.name}</b><span>صفحة ${st.page.toLocaleString("ar-EG")}${surah ? " • سورة " + surah : ""}${e ? " • الجزء " + e.j.toLocaleString("ar-EG") : ""}</span></div>
+      <div style="display:flex;gap:6px">
+        <button class="btn small gold" data-go="${st.page}">انتقال</button>
+        <button class="btn small ghost" data-del="${st.id}">حذف</button>
+      </div>`;
+    row.querySelector("[data-go]").addEventListener("click", () => openMushaf(st.page));
+    row.querySelector("[data-del]").addEventListener("click", () => {
+      saveStops(getStops().filter((x) => x.id !== st.id));
+      if (MUSHAF.current === st.page) $("#mushaf-ribbon").classList.add("hidden");
+      renderStops();
+    });
+    wrap.appendChild(row);
+  }
+}
+$("#stops-add-current").addEventListener("click", () => addMushafStop(MUSHAF.current));
+$("#stops-back").addEventListener("click", () => openMushaf());
+
+/* ---------------- mushaf khatmas (ختمات) ---------------- */
+const getKhatmas = () => LS.get("mushaf:khatmas", []);
+const saveKhatmas = (arr) => LS.set("mushaf:khatmas", arr);
+let khatmaDays = 30;
+$$("#khatma-presets .chip").forEach((b) => b.addEventListener("click", () => {
+  $$("#khatma-presets .chip").forEach((x) => x.classList.remove("active"));
+  b.classList.add("active");
+  khatmaDays = parseInt(b.dataset.days, 10);
+  $("#khatma-custom-row").classList.toggle("hidden", khatmaDays !== 0);
+}));
+$("#khatma-create").addEventListener("click", () => {
+  const start = Math.max(1, Math.min(604, parseInt($("#khatma-start").value, 10) || 1));
+  const total = 604 - start + 1;
+  let ppd;
+  if (khatmaDays === 0) {
+    ppd = Math.max(1, Math.min(604, parseInt($("#khatma-custom-ppd").value, 10) || 20));
+  } else {
+    ppd = Math.max(1, Math.ceil(total / khatmaDays));
+  }
+  const list = getKhatmas();
+  const name = $("#khatma-name").value.trim() || ("ختمة " + (list.length + 1));
+  list.push({ id: Date.now(), name, pagesPerDay: ppd, startPage: start, currentPage: start, startDate: todayKey(), createdAt: Date.now() });
+  saveKhatmas(list);
+  $("#khatma-name").value = "";
+  toast("بدأت الختمة — ورد اليوم " + ppd.toLocaleString("ar-EG") + " صفحة");
+  renderKhatmas();
+});
+function renderKhatmas() {
+  const list = getKhatmas();
+  const wrap = $("#khatma-list");
+  if (!list.length) {
+    wrap.innerHTML = `<div class="empty">لا توجد ختمات بعد — اختر مدة وابدأ ختمتك الأولى</div>`;
+    return;
+  }
+  wrap.innerHTML = "";
+  for (const k of list) {
+    const total = 604 - k.startPage + 1;
+    const done = Math.max(0, k.currentPage - k.startPage);
+    const pct = Math.min(100, Math.round((done / total) * 100));
+    const complete = k.currentPage > 604;
+    const wEnd = Math.min(k.currentPage + k.pagesPerDay - 1, 604);
+    const card = document.createElement("div");
+    card.className = "khatma-card";
+    card.innerHTML = `<h3>${k.name}</h3>
+      <div class="k-meta">${k.pagesPerDay.toLocaleString("ar-EG")} صفحة في اليوم • من صفحة ${k.startPage.toLocaleString("ar-EG")} • بدأت ${k.startDate}</div>
+      <div class="k-progress"><i style="width:${pct}%"></i></div>
+      <div class="k-meta">${complete ? `<span class="khatma-done">مبارك! أكملت الختمة — تقبّل الله منك</span>` : `التقدم: <b>${pct}٪</b> • ورد اليوم: من صفحة <b>${k.currentPage.toLocaleString("ar-EG")}</b> إلى <b>${wEnd.toLocaleString("ar-EG")}</b>`}</div>
+      <div class="btn-row" style="margin-top:8px">
+        ${complete ? "" : `<button class="btn gold" data-done="${k.id}">أتممت ورد اليوم</button>`}
+        <button class="btn ghost" data-go="${k.id}">${complete ? "قراءة من جديد" : "متابعة الورد"}</button>
+        <button class="btn ghost" data-del="${k.id}">حذف</button>
+      </div>`;
+    const doneBtn = card.querySelector("[data-done]");
+    if (doneBtn) doneBtn.addEventListener("click", () => {
+      k.currentPage = Math.min(k.currentPage + k.pagesPerDay, 605);
+      saveKhatmas(list);
+      if (k.currentPage > 604) toast("مبارك! أكملت الختمة — تقبّل الله منك");
+      else toast("تم — ورد الغد يبدأ من صفحة " + k.currentPage.toLocaleString("ar-EG"));
+      renderKhatmas();
+    });
+    card.querySelector("[data-go]").addEventListener("click", () => openMushaf(complete ? k.startPage : Math.min(k.currentPage, 604)));
+    card.querySelector("[data-del]").addEventListener("click", () => {
+      if (!confirm("حذف هذه الختمة؟")) return;
+      saveKhatmas(getKhatmas().filter((x) => x.id !== k.id));
+      renderKhatmas();
+    });
+    wrap.appendChild(card);
+  }
+}
+$("#khatma-back").addEventListener("click", () => openMushaf());
+
 /* ---------------- init ---------------- */
 async function init() {
   applyTheme(); applyFontSize();
@@ -756,6 +1178,7 @@ async function init() {
     renderHome();
     renderDhikrNow();
     renderTasbih();
+    updateMushafResume();
     checkForUpdate(false);
     setInterval(() => { applyTheme(); renderHome(); }, 60000);
   } catch (err) {
