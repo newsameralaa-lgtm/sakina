@@ -1,7 +1,7 @@
 /* Sakina (سكينة) — main app logic. Arabic-only, RTL, offline-first PWA. */
 import { PrayerTimes, Coordinates, CalculationMethod, Qibla } from "./adhan/Adhan.js";
 
-const APP_VERSION = "1.4.0";
+const APP_VERSION = "1.5.0";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const LS = {
@@ -121,6 +121,9 @@ function showView(name, push = true) {
   /* v1.3.2: the mushaf opens as a clean printed page — no controls
      visible until the user taps the page. */
   if (typeof hideMushafControls === "function") hideMushafControls();
+  /* v1.5.0: leaving the mushaf stops the recitation (the player bar
+     lives inside the mushaf view). */
+  if (name !== "mushaf" && typeof stopMushafRecitation === "function") stopMushafRecitation();
   window.scrollTo({ top: 0 });
   currentView = name;
   if (push) { try { history.pushState({ view: name }, ""); } catch {} }
@@ -1213,6 +1216,9 @@ function mushafFitHeight() {
 }
 async function renderMushafPage(n, attempt = 0) {
   n = Math.max(1, Math.min(604, n | 0));
+  /* v1.5.0: a REAL page change stops the recitation — a resize re-render
+     of the same page does not (the audio is independent of the render). */
+  if (typeof stopMushafRecitation === "function" && MUSHAF.current !== n) stopMushafRecitation();
   const linesEl = $("#mushaf-lines");
   const sheet = $("#mushaf-sheet");
   MUSHAF.current = n;
@@ -1412,7 +1418,7 @@ function mushafFlip(dir) {
   const view = $("#view-mushaf");
   const sheet = $("#mushaf-sheet");
   let sx = 0, sy = 0, tracking = false, claimed = false;
-  const interactive = (t) => t && t.closest && t.closest("button, input, select, textarea, .mushaf-jump-panel, .mushaf-tafsir-panel, .mushaf-controls");
+  const interactive = (t) => t && t.closest && t.closest("button, input, select, textarea, .mushaf-jump-panel, .mushaf-tafsir-panel, .mushaf-controls, .mushaf-player");
   view.addEventListener("touchstart", (e) => {
     if (interactive(e.target)) { tracking = false; return; }
     const t = e.changedTouches[0];
@@ -1449,7 +1455,7 @@ function mushafFlip(dir) {
   sheet.addEventListener("pointercancel", () => { mDown = false; });
   view.addEventListener("click", (e) => {
     if (Date.now() - (mushafFlip._last || 0) < 500) return; // ignore the synthetic click after a swipe
-    if (e.target.closest(".mushaf-jump-panel, .mushaf-tafsir-panel, .mushaf-controls, button, input, select")) return;
+    if (e.target.closest(".mushaf-jump-panel, .mushaf-tafsir-panel, .mushaf-controls, .mushaf-player, button, input, select")) return;
     const r = sheet.getBoundingClientRect();
     const x = e.clientX - r.left;
     if (x < 0 || x > r.width) return; // outside the page — not a tap on it
@@ -1571,6 +1577,144 @@ $("#mushaf-tafsir-btn").addEventListener("click", () => {
   else openMushafTafsir();
 });
 $("#mushaf-tafsir-close").addEventListener("click", () => { closeMushafTafsir(); showMushafControls(); });
+/* v1.5.0: RECIT-START — ayah-by-ayah recitation (Mishary Alafasy) for
+   the current mushaf page. Audio: cdn.islamic.network 128kbps, one MP3
+   per GLOBAL ayah number (1–6236); fallbacks: EveryAyah
+   Alafasy_128kbps (SSSAAA.mp3), then islamic.network 64kbps. One Audio
+   element plays while the next ayah preloads in a second element, so
+   playback is gapless. Played ayahs are runtime-cached by the SW (see
+   sw.js) and work offline afterwards — never precached: the full Quran
+   at 128kbps is 700+ MB. No per-word highlighting: mushaf words are
+   bare glyphs, not spans. Playback stops on page flip, on leaving the
+   mushaf view, or on stop — never autoplays on page open. */
+const RECIT_URL_128 = (n) => `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${n}.mp3`;
+const RECIT_URL_64 = (n) => `https://cdn.islamic.network/quran/audio/64/ar.alafasy/${n}.mp3`;
+const RECIT_URL_EVERYAYAH = (s, a) => `https://everyayah.com/data/Alafasy_128kbps/${String(s).padStart(3, "0")}${String(a).padStart(3, "0")}.mp3`;
+const RECIT_LOAD_TIMEOUT = 15000; // ms per URL attempt
+/* Global ayah number (1–6236) from surah/ayah, via the surah ayah
+   counts in quran.json — no hardcoded table. */
+let RECIT_PREFIX = null; // RECIT_PREFIX[s] = global number of surah s ayah 1, minus 1
+function recitGlobalNumber(s, a) {
+  if (!QURAN) return null;
+  if (!RECIT_PREFIX) {
+    RECIT_PREFIX = [0];
+    for (let i = 0; i < QURAN.surahs.length; i++) RECIT_PREFIX.push(RECIT_PREFIX[i] + QURAN.surahs[i].ayahs.length);
+  }
+  if (s < 1 || s > 114 || a < 1 || a > QURAN.surahs[s - 1].ayahs.length) return null;
+  return RECIT_PREFIX[s - 1] + a;
+}
+function recitUrls(s, a) {
+  const n = recitGlobalNumber(s, a);
+  if (n == null) return [];
+  return [RECIT_URL_128(n), RECIT_URL_EVERYAYAH(s, a), RECIT_URL_64(n)];
+}
+/* Try the URLs in order; resolve with a loaded Audio element (first
+   usable source), or null if every source fails. */
+function recitLoadAudio(urls) {
+  return new Promise((resolve) => {
+    let i = 0, settled = false, timer = null, au = null;
+    const cleanup = () => { if (timer) clearTimeout(timer); if (au) { au.oncanplay = au.onerror = null; } };
+    const attempt = () => {
+      if (settled) return;
+      if (i >= urls.length) { settled = true; cleanup(); resolve(null); return; }
+      au = new Audio();
+      au.preload = "auto";
+      au.src = urls[i++];
+      timer = setTimeout(() => { try { au.pause(); } catch {} au.src = ""; attempt(); }, RECIT_LOAD_TIMEOUT);
+      au.oncanplay = () => { if (settled) return; settled = true; cleanup(); resolve(au); };
+      au.onerror = () => { clearTimeout(timer); attempt(); };
+    };
+    attempt();
+  });
+}
+const RECIT = { active: false, paused: false, ayahs: [], idx: 0, cur: null, pre: null, preIdx: -1, page: 0 };
+function recitLabel({ s, a }) {
+  const name = QURAN && QURAN.surahs[s - 1] ? QURAN.surahs[s - 1].name : "";
+  return "سورة " + name + " — آية " + a.toLocaleString("ar-EG");
+}
+function recitShowPlayer() { const p = $("#mushaf-recit-player"); if (p) p.classList.remove("hidden"); }
+function recitHidePlayer() { const p = $("#mushaf-recit-player"); if (p) p.classList.add("hidden"); }
+function recitUpdatePlayer() {
+  const label = $("#mushaf-recit-label");
+  const btn = $("#mushaf-recit-pause");
+  if (label && RECIT.ayahs[RECIT.idx]) label.textContent = recitLabel(RECIT.ayahs[RECIT.idx]);
+  if (btn) btn.textContent = RECIT.paused ? "استئناف" : "إيقاف مؤقت";
+  const pillBtn = $("#mushaf-recit-btn");
+  if (pillBtn) pillBtn.classList.toggle("active", RECIT.active);
+}
+function recitDropAudio(au) {
+  if (!au) return;
+  try { au.pause(); } catch {}
+  au.src = "";
+  au.onended = au.onerror = au.oncanplay = null;
+}
+async function recitPlayAt(i) {
+  if (!RECIT.active || i >= RECIT.ayahs.length) { stopMushafRecitation(); return; }
+  RECIT.idx = i;
+  let au = null;
+  if (RECIT.pre && RECIT.preIdx === i) { au = RECIT.pre; RECIT.pre = null; RECIT.preIdx = -1; }
+  else {
+    RECIT.preIdx = -1; // invalidate any pending preload for this ayah — it would be a duplicate
+    au = await recitLoadAudio(recitUrls(RECIT.ayahs[i].s, RECIT.ayahs[i].a));
+  }
+  if (!RECIT.active || RECIT.idx !== i) { recitDropAudio(au); return; } // stopped / moved on while loading
+  if (!au) { console.warn("recitation: all sources failed for", RECIT.ayahs[i]); recitPlayAt(i + 1); return; }
+  recitDropAudio(RECIT.cur);
+  RECIT.cur = au;
+  RECIT.paused = false;
+  recitUpdatePlayer();
+  au.onended = () => recitPlayAt(RECIT.idx + 1);
+  au.onerror = () => { console.warn("recitation: playback error, skipping", RECIT.ayahs[RECIT.idx]); recitPlayAt(RECIT.idx + 1); };
+  try { await au.play(); } catch (e) {
+    if (!RECIT.active || RECIT.cur !== au || RECIT.paused) return; // paused mid-play() — not a failure
+    console.warn("recitation: play() rejected", e);
+    recitPlayAt(RECIT.idx + 1);
+    return;
+  }
+  recitPreload(i + 1);
+}
+function recitPreload(i) {
+  if (!RECIT.active || i >= RECIT.ayahs.length) return;
+  if (RECIT.pre) return; // one preload at a time
+  RECIT.preIdx = i;
+  recitLoadAudio(recitUrls(RECIT.ayahs[i].s, RECIT.ayahs[i].a)).then((au) => {
+    if (!RECIT.active || RECIT.preIdx !== i) { recitDropAudio(au); return; }
+    RECIT.pre = au; // ready for a gapless swap in recitPlayAt
+  });
+}
+function pauseMushafRecitation() {
+  if (!RECIT.active || !RECIT.cur) return;
+  if (RECIT.paused) { RECIT.paused = false; RECIT.cur.play().catch(() => {}); }
+  else { RECIT.paused = true; RECIT.cur.pause(); }
+  recitUpdatePlayer();
+}
+function stopMushafRecitation() {
+  if (!RECIT.active && !RECIT.cur && !RECIT.pre) return;
+  RECIT.active = false; RECIT.paused = false; RECIT.ayahs = []; RECIT.idx = 0; RECIT.page = 0; RECIT.preIdx = -1;
+  recitDropAudio(RECIT.cur); RECIT.cur = null;
+  recitDropAudio(RECIT.pre); RECIT.pre = null;
+  recitHidePlayer();
+  recitUpdatePlayer(); // clears the pill button .active
+}
+async function startMushafRecitation() {
+  await loadQuran();
+  const ayahs = mushafPageAyahs();
+  if (!ayahs.length) { toast("لا توجد آيات في هذه الصفحة"); return; }
+  stopMushafRecitation();
+  RECIT.active = true; RECIT.ayahs = ayahs; RECIT.idx = 0; RECIT.page = MUSHAF.current;
+  closeMushafTafsir(); // the tafsir sheet and the player bar both sit at the bottom
+  recitShowPlayer();
+  recitUpdatePlayer();
+  recitPlayAt(0);
+}
+$("#mushaf-recit-btn").addEventListener("click", () => {
+  if (RECIT.active) stopMushafRecitation();
+  else startMushafRecitation();
+  showMushafControls(); // keep the pill visible, restart the 4s timer
+});
+$("#mushaf-recit-pause").addEventListener("click", () => pauseMushafRecitation());
+$("#mushaf-recit-stop").addEventListener("click", () => stopMushafRecitation());
+/* v1.5.0: RECIT-END */
 $("#mushaf-add-stop").addEventListener("click", () => addMushafStop(MUSHAF.current));
 let mushafJumpPopulated = false;
 async function populateMushafJump() {
