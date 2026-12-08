@@ -423,10 +423,6 @@ html[data-fs="large"] .journey-body .dhikr-text { font-size: 30px; }
 }
 .kunuz-card .dhikr-ref { margin-top: 10px; text-align: center; }
 
-/* ---------- mushaf nav buttons ---------- */
-.mushaf-nav { display: flex; gap: 10px; margin-top: 12px; }
-.mushaf-nav .btn { flex: 1; }
-
 /* ---------- mushaf paper themes (independent of the app theme) ---------- */
 [data-mushaf="paper"] .mushaf-sheet, [data-mushaf="paper"] .mushaf-page { background: #fffdf6; }
 [data-mushaf="sepia"] .mushaf-sheet, [data-mushaf="sepia"] .mushaf-page { background: #f3e8cf; }
@@ -436,48 +432,50 @@ html[data-fs="large"] .journey-body .dhikr-text { font-size: 30px; }
 [data-mushaf="dark"] .mushaf-head { border-bottom-color: rgba(224, 197, 141, .35); }
 [data-mushaf="dark"] .mushaf-foot { border-top-color: rgba(224, 197, 141, .35); }
 [data-mushaf="dark"] .mushaf-page-no { background: #2e282b; color: #e0c58d; border-color: #b8893c; }
-[data-mushaf="dark"] .mushaf-foot-juz { color: #b0a49c; }
+[data-mushaf="dark"] .mushaf-foot { color: #b0a49c; }
 [data-mushaf="dark"] .mushaf-jump-panel { background: #2e282b; }
 
-/* ---------- printed mushaf reader (v1.2.0) ---------- */
-#view-mushaf.active { display: flex; flex-direction: column; height: calc(100vh - 170px); height: calc(100dvh - 170px); min-height: 480px; }
-/* v1.3.1: the mushaf is a true full-screen reader — the sticky app
-   header and the bottom nav are hidden while it is open, so the page
-   fills the phone screen (this also stops the sticky header from
-   half-clipping the mushaf toolbar). */
+/* ---------- printed mushaf reader (v1.2.0) ----------
+   v1.3.2: TRUE fullscreen printed page, like the rival app — no
+   topbar, no nav buttons, no gold frame. The sheet IS the page and
+   fills 100dvh edge to edge; only the juz/surah header line and the
+   page-number ornament belong to the page. Controls live in a floating
+   pill bar that appears on tap and hides itself. */
+#view-mushaf.active { display: flex; flex-direction: column; height: 100vh; height: 100dvh; min-height: 0; }
+/* the sticky app header and the bottom nav are hidden while the
+   mushaf is open, so the page fills the phone screen. */
 body.mushaf-open header.app-header, body.mushaf-open nav.bottom { display: none; }
 body.mushaf-open #app { padding-bottom: 0; }
-body.mushaf-open #view-mushaf.active {
-  height: 100vh; height: 100dvh; min-height: 0;
-  padding-top: max(12px, env(safe-area-inset-top));
-  padding-bottom: max(10px, env(safe-area-inset-bottom));
-}
-#view-mushaf { touch-action: pan-y; }
+body.mushaf-open #view-mushaf { background: #fffdf6; }
+[data-mushaf="sepia"] body.mushaf-open #view-mushaf { background: #f3e8cf; }
+[data-mushaf="dark"] body.mushaf-open #view-mushaf { background: #211d1f; }
+#view-mushaf { position: relative; touch-action: pan-y; }
 .mushaf-sheet { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .btn.sm { padding: 7px 12px; font-size: 14px; width: auto; }
 .mini-input { width: 150px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink); font-family: inherit; font-size: 15px; }
 .mini-input.num { width: 90px; text-align: center; }
-.mushaf-topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
-.mushaf-title-btn { background: none; border: none; font-family: inherit; font-size: 17px; font-weight: 700; color: var(--ink); cursor: pointer; padding: 6px 8px; }
-.mushaf-sheet { position: relative; flex: 1; min-height: 300px; display: flex; flex-direction: column; background: var(--parchment); border: 1.5px solid var(--gold); border-radius: 10px; box-shadow: 0 0 0 4px var(--surface), 0 0 0 5.5px var(--gold), var(--shadow); padding: 10px 14px 8px; overflow: hidden; }
-.mushaf-head { display: flex; justify-content: space-between; align-items: center; font-size: 13.5px; font-weight: 700; color: var(--gold-deep); border-bottom: 1px solid var(--gold-soft); padding-bottom: 6px; }
+/* floating control bar — hidden until the user taps the page */
+.mushaf-controls { position: absolute; top: max(8px, env(safe-area-inset-top)); inset-inline: 10px; z-index: 12; display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; opacity: 0; pointer-events: none; transition: opacity .25s; }
+.mushaf-controls.show { opacity: 1; pointer-events: auto; }
+.mc-btn { font-family: inherit; font-size: 13.5px; font-weight: 700; color: var(--ink); background: rgba(255, 253, 246, .94); border: 1px solid var(--gold-soft); border-radius: 999px; padding: 7px 13px; cursor: pointer; box-shadow: 0 2px 10px rgba(0, 0, 0, .14); }
+.mc-btn.active { background: var(--gold); color: #fffdf8; border-color: var(--gold); }
+/* the page itself: no border, no radius, no shadow — it IS the screen */
+.mushaf-sheet { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--parchment); padding: max(10px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom)); overflow: hidden; }
+.mushaf-head { display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 600; color: var(--ink); padding-bottom: 8px; }
 .mushaf-lines { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.mushaf-line { line-height: 2; overflow: hidden; white-space: nowrap; font-size: var(--mfs, 18px); }
+.mushaf-line { line-height: var(--mlh, 2); overflow: hidden; white-space: nowrap; font-size: var(--mfs, 18px); }
 .mushaf-line.just { text-align: justify; text-align-last: justify; }
 .mushaf-line.short { text-align: center; }
 .mushaf-line .fb { font-family: "UthmanicHafs", var(--font-dhikr); }
 .mushaf-surah-head { text-align: center; font-family: var(--font-dhikr); font-size: 20px; font-weight: 700; color: var(--gold-deep); border: 1px solid var(--gold); outline: 1px solid var(--gold); outline-offset: 3px; border-radius: 4px; background: var(--surface-2); padding: 6px 10px; margin: 4px 0; line-height: 1.6; }
 .mushaf-basmala { font-family: var(--font-dhikr); font-size: 19px; text-align: center; color: var(--gold-deep); line-height: 2; white-space: nowrap; overflow: hidden; }
-.mushaf-foot { display: flex; align-items: center; justify-content: center; gap: 8px; border-top: 1px solid var(--gold-soft); padding-top: 6px; margin-top: 2px; }
-.mushaf-page-no { font-family: var(--font-dhikr); font-size: 16px; font-weight: 700; color: var(--gold-deep); border: 1.5px solid var(--gold); border-radius: 50%; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; background: var(--surface); flex: none; }
-.mushaf-foot-juz { font-size: 12.5px; color: var(--muted); }
-.mushaf-ribbon { position: absolute; top: 0; inset-inline-start: 14px; background: var(--gold); color: #fffdf8; font-size: 11px; font-weight: 700; padding: 4px 8px; border-radius: 0 0 6px 6px; z-index: 3; }
-.mushaf-jump-panel { position: absolute; top: 0; inset-inline: 0; z-index: 4; background: var(--surface); border-bottom: 1px solid var(--gold-soft); padding: 12px 14px; box-shadow: var(--shadow); }
+.mushaf-foot { display: flex; align-items: center; justify-content: flex-end; padding-top: 8px; }
+.mushaf-page-no { font-family: var(--font-dhikr); font-size: 15px; font-weight: 700; color: var(--gold-deep); border: 1.5px solid var(--gold); border-radius: 4px; padding: 2px 12px; background: transparent; flex: none; }
+.mushaf-jump-panel { position: absolute; top: calc(max(8px, env(safe-area-inset-top)) + 52px); inset-inline: 10px; z-index: 13; background: var(--surface); border: 1px solid var(--gold-soft); border-radius: 14px; padding: 12px 14px; box-shadow: var(--shadow); }
 .mushaf-jump { display: flex; gap: 6px; }
 .mushaf-jump input, .mushaf-jump select { min-width: 0; padding: 9px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink); font-size: 14px; font-family: inherit; }
 .mushaf-jump input { flex: 0 0 62px; text-align: center; }
 .mushaf-jump select { flex: 1; }
-.mushaf-hint { font-size: 12.5px; color: var(--muted); text-align: center; margin-top: 10px; line-height: 1.7; }
 .mushaf-loading, .mushaf-error { margin: auto; text-align: center; color: var(--muted); font-size: 15px; line-height: 2; padding: 20px; }
 .mushaf-error button { margin-top: 8px; }
 /* stops + khatmas */
