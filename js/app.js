@@ -1,7 +1,7 @@
 /* Sakina (سكينة) — main app logic. Arabic-only, RTL, offline-first PWA. */
 import { PrayerTimes, Coordinates, CalculationMethod, Qibla } from "./adhan/Adhan.js";
 
-const APP_VERSION = "1.3.1";
+const APP_VERSION = "1.3.2";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const LS = {
@@ -118,6 +118,9 @@ function showView(name, push = true) {
      the full-screen size (it was calibrated once for the small sheet). */
   document.body.classList.toggle("mushaf-open", name === "mushaf");
   if (name === "mushaf") MUSHAF.fs = null;
+  /* v1.3.2: the mushaf opens as a clean printed page — no controls
+     visible until the user taps the page. */
+  if (typeof hideMushafControls === "function") hideMushafControls();
   window.scrollTo({ top: 0 });
   currentView = name;
   if (push) { try { history.pushState({ view: name }, ""); } catch {} }
@@ -963,7 +966,14 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) chec
    the page container never changes size between pages. Short pages
    leave empty space below, like the printed mushaf. A runtime safety
    net re-measures after render and shrinks the font if a line or the
-   sheet ever overflows. */
+   sheet ever overflows.
+   v1.3.2: TRUE fullscreen printed page — no topbar, no nav buttons,
+   no frame; the sheet fills 100dvh and the font is calibrated per
+   page (v1.3.1), then the line-height is STRETCHED (up to 3.0em) so
+   the lines spread across the full screen height, like the rival app.
+   A tap on the page shows a floating control bar (back / jump / stop
+   / page color); it hides itself after 4s. The navigation hint toast
+   is deleted entirely — it used to cover the middle of the page. */
 const MUSHAF_PAGE_URL = (n) => `https://raw.githubusercontent.com/zonetecde/mushaf-layout/refs/heads/main/mushaf/page-${String(n).padStart(3, "0")}.json`;
 const MUSHAF_PAGE_URL_FALLBACK = (n) => `https://cdn.jsdelivr.net/gh/zonetecde/mushaf-layout@main/mushaf/page-${String(n).padStart(3, "0")}.json`;
 const MUSHAF_FONT_URL = (n, svg) => svg
@@ -971,13 +981,13 @@ const MUSHAF_FONT_URL = (n, svg) => svg
   : `https://verses.quran.foundation/fonts/quran/hafs/v4/colrv1/woff2/p${n}.woff2`;
 const MUSHAF_UTHMANI_URL = "https://verses.quran.foundation/fonts/quran/hafs/uthmanic_hafs/UthmanicHafs1Ver18.woff2";
 const MUSHAF_BASMALA = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ";
-const MUSHAF_LH = 2; // line-height (em) — QCF V4 ink spans ~2em; do not go lower
+const MUSHAF_LH = 2; // MINIMUM line-height (em) — QCF V4 ink spans ~2em; do not go lower. v1.3.2 stretches it up to 3.0em (see mushafFitHeight) so the page fills the screen height.
+const MUSHAF_MAX_LH = 3.0;
 const MUSHAF = {
   index: null, indexPromise: null,
   pages: {}, fonts: {}, current: LS.get("mushaf:lastPage", 1),
-  fs: null, // global font-size in px (calibrated once per session)
+  fs: null, // font-size in px, calibrated per page (see mushafCalibrateFs)
   uthmaniLoaded: false, uthmaniPromise: null,
-  hintShown: false,
 };
 
 async function loadMushafIndex() {
@@ -1051,13 +1061,15 @@ function mushafPageOfAyah(s, a) {
   }
   return null;
 }
-/* one global font-size for every page: width-fit vs the widest line of
-   all 604 pages, and height-fit vs 15 lines in the sheet.
-   v1.3.1: width-fit against THIS page's own widest line (idx `w`),
+/* one font-size per page: width-fit vs THIS page's own widest line
+   (idx `w`), and height-fit vs 15 lines in the sheet.
+   v1.3.1: width-fit against this page's own widest line (idx `w`),
    not the single widest line of all 604 pages — the global max made
    the font ~40% smaller than the page needs, so the page looked small
    and never filled the screen. The shrink safety net still guards
-   pages with longer lines. */
+   pages with longer lines.
+   v1.3.2: recalibrated on EVERY page render (attempt 0), not once per
+   session, so each page is as large as its own lines allow. */
 function mushafCalibrateFs() {
   const linesEl = $("#mushaf-lines");
   const sheet = $("#mushaf-sheet");
@@ -1074,6 +1086,21 @@ function mushafCalibrateFs() {
   linesEl.style.setProperty("--mfs", MUSHAF.fs + "px");
   return MUSHAF.fs;
 }
+/* v1.3.2: stretch the line-height so the rendered lines spread across
+   the full sheet height (the rival app's printed page fills the whole
+   screen). Measured, not guessed: scale the current --mlh by the
+   ratio of available height to rendered content height, clamped to
+   [MUSHAF_LH, MUSHAF_MAX_LH]. Short pages (few lines) keep some empty
+   space at the bottom, like the printed mushaf. */
+function mushafFitHeight() {
+  const linesEl = $("#mushaf-lines");
+  const availH = linesEl.clientHeight;
+  const contentH = linesEl.scrollHeight;
+  if (!availH || !contentH) return;
+  const cur = parseFloat(getComputedStyle(linesEl).getPropertyValue("--mlh")) || MUSHAF_LH;
+  const lh = Math.max(MUSHAF_LH, Math.min(MUSHAF_MAX_LH, cur * (availH / contentH)));
+  linesEl.style.setProperty("--mlh", lh.toFixed(2));
+}
 async function renderMushafPage(n, attempt = 0) {
   n = Math.max(1, Math.min(604, n | 0));
   const linesEl = $("#mushaf-lines");
@@ -1083,7 +1110,6 @@ async function renderMushafPage(n, attempt = 0) {
   $("#mushaf-page-no").textContent = "—";
   $("#mushaf-head-surah").textContent = "—";
   $("#mushaf-head-juz").textContent = "—";
-  $("#mushaf-foot-juz").textContent = "";
   try {
     const [idx, data] = await Promise.all([loadMushafIndex(), loadMushafPageData(n)]);
     await loadMushafFont(n);
@@ -1120,8 +1146,11 @@ async function renderMushafPage(n, attempt = 0) {
       }
     });
     linesEl.innerHTML = html;
-    if (MUSHAF.fs == null) mushafCalibrateFs();
+    /* v1.3.2: calibrate the font for THIS page on every render, then
+       stretch the line-height so the page fills the screen height. */
+    if (attempt === 0) mushafCalibrateFs();
     else linesEl.style.setProperty("--mfs", MUSHAF.fs + "px");
+    mushafFitHeight();
     // justify long lines, center short ones (measured without justification)
     $$(".mushaf-line", linesEl).forEach((el) => {
       el.classList.add(el.scrollWidth >= el.clientWidth * 0.72 ? "just" : "short");
@@ -1142,8 +1171,7 @@ async function renderMushafPage(n, attempt = 0) {
       }
     });
     $("#mushaf-page-no").textContent = n.toLocaleString("ar-EG");
-    $("#mushaf-foot-juz").textContent = "الجزء " + entry.j.toLocaleString("ar-EG");
-    $("#mushaf-ribbon").classList.toggle("hidden", !getStops().some((st) => st.page === n));
+    updateMushafStopBtn();
     LS.set("mushaf:lastPage", n);
     updateMushafResume();
   } catch (err) {
@@ -1156,10 +1184,9 @@ function openMushaf(page) {
   LS.set("mushaf:visited", true);
   MUSHAF.current = page || LS.get("mushaf:lastPage", 1) || 1;
   showView("mushaf");
-  if (!MUSHAF.hintShown) {
-    MUSHAF.hintShown = true;
-    setTimeout(() => toast("اسحب يمينًا أو يسارًا للتنقل بين الصفحات — واضغط على عنوان «المصحف المطبوع» للانتقال لصفحة أو سورة أو جزء"), 600);
-  }
+  /* v1.3.2: NO hint toast — the old toast covered the middle of the
+     page on every first open. The page opens clean; a tap shows the
+     controls, and swiping turns pages. */
 }
 async function openMushafForAyah(s, a) {
   try {
@@ -1169,23 +1196,56 @@ async function openMushafForAyah(s, a) {
   } catch {}
   openSurah(s, a); // fallback: the surah reader
 }
-/* swipe (RTL: left = next page) + edge tap zones.
+/* v1.3.2: floating control bar — shown by a tap on the page, hides
+   itself after 4s, and hides on every page flip. The stop button shows
+   a filled state when the current page already has a stop (the old
+   ribbon on the page is gone — the page stays pure print). */
+let mushafControlsTimer = null;
+function showMushafControls() {
+  const bar = $("#mushaf-controls");
+  if (!bar) return;
+  bar.classList.add("show");
+  clearTimeout(mushafControlsTimer);
+  mushafControlsTimer = setTimeout(hideMushafControls, 4000);
+}
+function hideMushafControls() {
+  const bar = $("#mushaf-controls");
+  if (bar) bar.classList.remove("show");
+  const p = $("#mushaf-jump-panel");
+  if (p) p.classList.add("hidden");
+  clearTimeout(mushafControlsTimer);
+}
+function toggleMushafControls() {
+  const bar = $("#mushaf-controls");
+  if (!bar) return;
+  if (bar.classList.contains("show")) hideMushafControls();
+  else showMushafControls();
+}
+function updateMushafStopBtn() {
+  const b = $("#mushaf-add-stop");
+  if (!b) return;
+  b.classList.toggle("active", getStops().some((st) => st.page === MUSHAF.current));
+}
+/* swipe (RTL: left = next page) + edge tap zones + tap-to-show controls.
    v1.3.1: the old handlers lived on the small sheet only, so a swipe
    landing on the empty area around it did nothing — the main reason
    swipe "didn't work" on the phone. Now the gestures live on the whole
    mushaf view, with pointer (mouse-drag) support, a non-passive
-   touchmove that claims horizontal swipes, and looser tolerances. */
+   touchmove that claims horizontal swipes, and looser tolerances.
+   v1.3.2: a tap in the middle of the page toggles the floating control
+   bar instead of doing nothing; edge taps still turn pages. */
 function mushafFlip(dir) {
   const now = Date.now();
   if (now - (mushafFlip._last || 0) < 500) return; // one flip per gesture
   mushafFlip._last = now;
+  hideMushafControls(); // the new page opens clean, like the printed mushaf
   renderMushafPage(MUSHAF.current + dir);
 }
 (function initMushafGestures() {
   const view = $("#view-mushaf");
   const sheet = $("#mushaf-sheet");
   let sx = 0, sy = 0, tracking = false, claimed = false;
-  const interactive = (t) => t && t.closest && t.closest("button, input, select, textarea, .mushaf-jump-panel, .mushaf-ribbon");
+  const interactive = (t) => t && t.closest && t.closest("button, input, select, textarea, .mushaf-jump-panel, .mushaf-controls");
   view.addEventListener("touchstart", (e) => {
     if (interactive(e.target)) { tracking = false; return; }
     const t = e.changedTouches[0];
@@ -1222,17 +1282,25 @@ function mushafFlip(dir) {
   sheet.addEventListener("pointercancel", () => { mDown = false; });
   view.addEventListener("click", (e) => {
     if (Date.now() - (mushafFlip._last || 0) < 500) return; // ignore the synthetic click after a swipe
-    if (e.target.closest(".mushaf-jump-panel, .mushaf-ribbon, button, input, select")) return;
+    if (e.target.closest(".mushaf-jump-panel, .mushaf-controls, button, input, select")) return;
     const r = sheet.getBoundingClientRect();
     const x = e.clientX - r.left;
-    if (x < 0 || x > r.width) return; // outside the page — not an edge tap
+    if (x < 0 || x > r.width) return; // outside the page — not a tap on it
     if (x < r.width * 0.2) mushafFlip(1);       // left edge = next (RTL)
     else if (x > r.width * 0.8) mushafFlip(-1);  // right edge = previous
+    else toggleMushafControls(); // middle tap = show/hide the control bar
   });
 })();
 $("#mushaf-back").addEventListener("click", () => showView("quran"));
-$("#mushaf-prev").addEventListener("click", () => renderMushafPage(MUSHAF.current - 1));
-$("#mushaf-next").addEventListener("click", () => renderMushafPage(MUSHAF.current + 1));
+/* page-color cycle (paper → sepia → dark), kept in sync with the chips
+   in the jump panel through applyMushafTheme() */
+$("#mushaf-theme-cycle").addEventListener("click", () => {
+  const order = ["paper", "sepia", "dark"];
+  const cur = LS.get("mushaf:theme", "paper");
+  LS.set("mushaf:theme", order[(order.indexOf(cur) + 1) % order.length]);
+  applyMushafTheme();
+  showMushafControls(); // keep the bar visible, restart the auto-hide timer
+});
 /* mushaf paper theme (light paper / sepia / dark) — persisted */
 function applyMushafTheme() {
   const t = LS.get("mushaf:theme", "paper");
@@ -1246,7 +1314,7 @@ $$("#mushaf-theme-pick .chip").forEach((b) => b.addEventListener("click", () => 
 $("#mushaf-title-btn").addEventListener("click", () => {
   const p = $("#mushaf-jump-panel");
   p.classList.toggle("hidden");
-  if (!p.classList.contains("hidden")) populateMushafJump();
+  if (!p.classList.contains("hidden")) { populateMushafJump(); showMushafControls(); }
 });
 $("#mushaf-add-stop").addEventListener("click", () => addMushafStop(MUSHAF.current));
 let mushafJumpPopulated = false;
@@ -1281,6 +1349,7 @@ $("#mushaf-jump-go").addEventListener("click", () => {
   const target = (!isNaN(pg) && pg >= 1 && pg <= 604) ? pg : (!isNaN(sv) ? sv : (!isNaN(jv) ? jv : null));
   if (!target) { toast("اكتب رقم صفحة أو اختر سورة أو جزءًا"); return; }
   $("#mushaf-jump-panel").classList.add("hidden");
+  hideMushafControls();
   renderMushafPage(target);
 });
 /* resume banner (Quran screen card + home tile) — only when the user
@@ -1324,7 +1393,7 @@ function addMushafStop(page) {
   stops.push({ id: Date.now(), page, name, at: todayKey() });
   stops.sort((a, b) => a.page - b.page);
   saveStops(stops);
-  $("#mushaf-ribbon").classList.remove("hidden");
+  updateMushafStopBtn();
   toast("تمت إضافة علامة التوقف — " + name);
 }
 async function renderStops() {
@@ -1349,7 +1418,7 @@ async function renderStops() {
     row.querySelector("[data-go]").addEventListener("click", () => openMushaf(st.page));
     row.querySelector("[data-del]").addEventListener("click", () => {
       saveStops(getStops().filter((x) => x.id !== st.id));
-      if (MUSHAF.current === st.page) $("#mushaf-ribbon").classList.add("hidden");
+      if (MUSHAF.current === st.page) updateMushafStopBtn();
       renderStops();
     });
     wrap.appendChild(row);
