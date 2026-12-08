@@ -1,7 +1,7 @@
 /* Sakina (سكينة) — main app logic. Arabic-only, RTL, offline-first PWA. */
 import { PrayerTimes, Coordinates, CalculationMethod, Qibla } from "./adhan/Adhan.js";
 
-const APP_VERSION = "1.3.0";
+const APP_VERSION = "1.3.1";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const LS = {
@@ -113,6 +113,11 @@ function showView(name, push = true) {
   const el = $("#view-" + name);
   if (el) el.classList.add("active");
   $$("nav.bottom button").forEach((b) => b.classList.toggle("active", b.dataset.goto === name));
+  /* v1.3.1: the mushaf is a full-screen reader — hide the sticky app
+     header + bottom nav while it is open, and re-fit the page font to
+     the full-screen size (it was calibrated once for the small sheet). */
+  document.body.classList.toggle("mushaf-open", name === "mushaf");
+  if (name === "mushaf") MUSHAF.fs = null;
   window.scrollTo({ top: 0 });
   currentView = name;
   if (push) { try { history.pushState({ view: name }, ""); } catch {} }
@@ -268,40 +273,64 @@ function renderWeekStrip() {
 function renderPrayerHero() { updateNextPrayerUI(); }
 
 /* Next prayer, done right: adhan.js nextPrayer() returns "none" after
-   Isha, so we scan today's prayers and fall back to tomorrow's Fajr. */
+   Isha, so we scan today's prayers and fall back to tomorrow's Fajr.
+   v1.3.1: read the plain time properties (pt.fajr …) instead of
+   timeForPrayer(), so a mismatch in that helper can never blank the card. */
 const PRAYER_NAMES = { fajr: "الفجر", sunrise: "الشروق", dhuhr: "الظهر", asr: "العصر", maghrib: "المغرب", isha: "العشاء" };
 const PRAYER_ORDER = ["fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha"];
 function getNextPrayer(now = new Date()) {
   const pt = computePrayerTimes(now);
   for (const key of PRAYER_ORDER) {
-    const t = pt.timeForPrayer(key);
+    const t = pt[key];
     if (t && t > now) return { key, time: t, tomorrow: false };
   }
   const tomorrow = new Date(now);
   tomorrow.setDate(tomorrow.getDate() + 1);
   const pt2 = computePrayerTimes(tomorrow);
-  return { key: "fajr", time: pt2.timeForPrayer("fajr"), tomorrow: true };
+  return { key: "fajr", time: pt2.fajr, tomorrow: true };
 }
 function fmtCountdown(diff) {
   const h = Math.floor(diff / 36e5), m = Math.floor((diff % 36e5) / 6e4), s = Math.floor((diff % 6e4) / 1e3);
   return String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
 }
+/* v1.3.1: never fail silently onto "—". Fallback chain: primary
+   computation → defaults (Cairo/Egyptian) → last-known value saved in
+   localStorage. The old code swallowed the error and kept the dash. */
 function updateNextPrayerUI() {
-  try {
-    const now = new Date();
-    const { key, time, tomorrow } = getNextPrayer(now);
-    const diff = Math.max(0, time - now);
-    const label = "الصلاة القادمة: " + PRAYER_NAMES[key] + (tomorrow ? " (غدًا)" : "");
-    const inTxt = "متبقّي " + (diff >= 36e5 ? Math.floor(diff / 36e5) + " ساعة و " : "") + Math.floor((diff % 36e5) / 6e4) + " دقيقة";
-    const hero = $("#hero-prayer");
-    if (hero) hero.textContent = label + " " + fmtTime(time);
-    const nm = $("#next-prayer-name");
-    if (nm) nm.textContent = label;
-    const cdEl = $("#next-prayer-countdown");
-    if (cdEl) cdEl.textContent = fmtCountdown(diff);
-    const inEl = $("#next-prayer-in");
-    if (inEl) inEl.textContent = inTxt;
-  } catch { /* keep the previous text */ }
+  let res = null;
+  try { res = getNextPrayer(new Date()); }
+  catch (err) {
+    console.warn("next-prayer primary failed:", err);
+    const keepCity = settings.city, keepMethod = settings.method;
+    try {
+      settings.city = "30.0444,31.2357"; settings.method = "Egyptian";
+      res = getNextPrayer(new Date());
+    } catch (err2) { console.warn("next-prayer fallback failed:", err2); }
+    finally { settings.city = keepCity; settings.method = keepMethod; }
+  }
+  if (res && res.time) {
+    try { LS.set("lastNextPrayer", { key: res.key, time: res.time.getTime(), tomorrow: res.tomorrow }); } catch {}
+  } else {
+    const last = LS.get("lastNextPrayer", null);
+    if (last && last.time) {
+      const t = new Date(last.time);
+      if (t > new Date()) res = { key: last.key, time: t, tomorrow: !!last.tomorrow };
+    }
+  }
+  if (!res || !res.time) return; // nothing trustworthy to show — keep previous text
+  const now = new Date();
+  const { key, time, tomorrow } = res;
+  const diff = Math.max(0, time - now);
+  const label = "الصلاة القادمة: " + PRAYER_NAMES[key] + (tomorrow ? " (غدًا)" : "");
+  const inTxt = "متبقّي " + (diff >= 36e5 ? Math.floor(diff / 36e5) + " ساعة و " : "") + Math.floor((diff % 36e5) / 6e4) + " دقيقة";
+  const hero = $("#hero-prayer");
+  if (hero) hero.textContent = label + " " + fmtTime(time);
+  const nm = $("#next-prayer-name");
+  if (nm) nm.textContent = label;
+  const cdEl = $("#next-prayer-countdown");
+  if (cdEl) cdEl.textContent = fmtCountdown(diff);
+  const inEl = $("#next-prayer-in");
+  if (inEl) inEl.textContent = inTxt;
 }
 
 /* dhikr of the moment */
@@ -882,7 +911,10 @@ async function checkForUpdate(manual = false) {
     const res = await fetch("./version.json", { cache: "no-store" });
     const data = await res.json();
     const latest = data.version;
-    if (latest) $("#app-version").textContent = "الإصدار " + latest;
+    /* v1.3.1: show the RUNNING code's version (not just the latest on
+       the server) — if the phone still runs old code, the user can see
+       it here instead of wondering why a fix "didn't work". */
+    if (latest) $("#app-version").textContent = "الإصدار " + APP_VERSION + (latest !== APP_VERSION ? " — الأحدث " + latest : "");
     if (!latest || latest === APP_VERSION) {
       if (manual) toast("التطبيق محدَّث — الإصدار " + APP_VERSION);
       return;
@@ -901,6 +933,11 @@ async function checkForUpdate(manual = false) {
     const reg = await navigator.serviceWorker.getRegistration();
     if (reg) {
       await reg.update();
+      /* v1.3.1: if a new worker is already waiting, activate it now —
+         the old code only reloaded when the worker installed during
+         this same update() call, so a waiting worker could sit idle
+         while the phone kept running old code. */
+      if (reg.waiting) reg.waiting.postMessage({ type: "SKIP_WAITING" });
       // The new worker (if any) activates and takes control; the
       // controllerchange listener above reloads the page with the new shell.
       // If no new worker was found yet (server cache), do NOT reload:
@@ -911,6 +948,9 @@ async function checkForUpdate(manual = false) {
     }
   } catch { if (manual) toast("تعذر التحقق من التحديث — تحقق من الاتصال"); }
 }
+/* v1.3.1: re-check whenever the app comes back to the foreground, so a
+   release published while the app sat open still reaches the phone. */
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkForUpdate(false); });
 
 /* ---------------- printed mushaf (v1.2.0) ----------------
    Pages follow the printed Madani mushaf exactly: layout JSONs from
@@ -1012,13 +1052,20 @@ function mushafPageOfAyah(s, a) {
   return null;
 }
 /* one global font-size for every page: width-fit vs the widest line of
-   all 604 pages, and height-fit vs 15 lines in the sheet */
+   all 604 pages, and height-fit vs 15 lines in the sheet.
+   v1.3.1: width-fit against THIS page's own widest line (idx `w`),
+   not the single widest line of all 604 pages — the global max made
+   the font ~40% smaller than the page needs, so the page looked small
+   and never filled the screen. The shrink safety net still guards
+   pages with longer lines. */
 function mushafCalibrateFs() {
   const linesEl = $("#mushaf-lines");
   const sheet = $("#mushaf-sheet");
   const idx = MUSHAF.index;
   const textW = Math.max(120, linesEl.clientWidth);
-  const fsW = (textW * idx.upem) / idx.maxLineW;
+  const entry = (idx.index && idx.index[MUSHAF.current - 1]) || null;
+  const pageW = (entry && entry.w) || idx.maxLineW;
+  const fsW = (textW * idx.upem) / pageW;
   const headH = $(".mushaf-head").offsetHeight || 30;
   const footH = $(".mushaf-foot").offsetHeight || 50;
   const availH = Math.max(120, sheet.clientHeight - headH - footH - 18);
@@ -1122,29 +1169,65 @@ async function openMushafForAyah(s, a) {
   } catch {}
   openSurah(s, a); // fallback: the surah reader
 }
-/* swipe (RTL: left = next page) + edge tap zones */
+/* swipe (RTL: left = next page) + edge tap zones.
+   v1.3.1: the old handlers lived on the small sheet only, so a swipe
+   landing on the empty area around it did nothing — the main reason
+   swipe "didn't work" on the phone. Now the gestures live on the whole
+   mushaf view, with pointer (mouse-drag) support, a non-passive
+   touchmove that claims horizontal swipes, and looser tolerances. */
+function mushafFlip(dir) {
+  const now = Date.now();
+  if (now - (mushafFlip._last || 0) < 500) return; // one flip per gesture
+  mushafFlip._last = now;
+  renderMushafPage(MUSHAF.current + dir);
+}
 (function initMushafGestures() {
+  const view = $("#view-mushaf");
   const sheet = $("#mushaf-sheet");
-  let sx = 0, sy = 0, lastSwipe = 0;
-  sheet.addEventListener("touchstart", (e) => {
+  let sx = 0, sy = 0, tracking = false, claimed = false;
+  const interactive = (t) => t && t.closest && t.closest("button, input, select, textarea, .mushaf-jump-panel, .mushaf-ribbon");
+  view.addEventListener("touchstart", (e) => {
+    if (interactive(e.target)) { tracking = false; return; }
     const t = e.changedTouches[0];
-    sx = t.clientX; sy = t.clientY;
+    sx = t.clientX; sy = t.clientY; tracking = true; claimed = false;
   }, { passive: true });
-  sheet.addEventListener("touchend", (e) => {
+  view.addEventListener("touchmove", (e) => {
+    if (!tracking) return;
     const t = e.changedTouches[0];
     const dx = t.clientX - sx, dy = t.clientY - sy;
-    if (Math.abs(dx) > 50 && Math.abs(dy) < 80) {
-      lastSwipe = Date.now();
-      renderMushafPage(MUSHAF.current + (dx < 0 ? 1 : -1));
+    if (!claimed && Math.abs(dx) > 24 && Math.abs(dx) > Math.abs(dy)) { claimed = true; }
+    if (claimed) e.preventDefault(); // claim the horizontal swipe: no scroll/selection
+  }, { passive: false });
+  view.addEventListener("touchend", (e) => {
+    if (!tracking) return;
+    tracking = false;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+      mushafFlip(dx < 0 ? 1 : -1);
     }
   }, { passive: true });
-  sheet.addEventListener("click", (e) => {
-    if (Date.now() - lastSwipe < 500) return; // ignore the synthetic click after a swipe
-    if (e.target.closest(".mushaf-jump-panel, .mushaf-ribbon, button")) return;
+  /* mouse drag (desktop): same gesture, no text selection */
+  let mx = 0, my = 0, mDown = false;
+  sheet.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "mouse" || interactive(e.target)) return;
+    mx = e.clientX; my = e.clientY; mDown = true;
+  });
+  sheet.addEventListener("pointerup", (e) => {
+    if (!mDown) return;
+    mDown = false;
+    const dx = e.clientX - mx, dy = e.clientY - my;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) mushafFlip(dx < 0 ? 1 : -1);
+  });
+  sheet.addEventListener("pointercancel", () => { mDown = false; });
+  view.addEventListener("click", (e) => {
+    if (Date.now() - (mushafFlip._last || 0) < 500) return; // ignore the synthetic click after a swipe
+    if (e.target.closest(".mushaf-jump-panel, .mushaf-ribbon, button, input, select")) return;
     const r = sheet.getBoundingClientRect();
     const x = e.clientX - r.left;
-    if (x < r.width * 0.2) renderMushafPage(MUSHAF.current + 1);       // left edge = next (RTL)
-    else if (x > r.width * 0.8) renderMushafPage(MUSHAF.current - 1);  // right edge = previous
+    if (x < 0 || x > r.width) return; // outside the page — not an edge tap
+    if (x < r.width * 0.2) mushafFlip(1);       // left edge = next (RTL)
+    else if (x > r.width * 0.8) mushafFlip(-1);  // right edge = previous
   });
 })();
 $("#mushaf-back").addEventListener("click", () => showView("quran"));
