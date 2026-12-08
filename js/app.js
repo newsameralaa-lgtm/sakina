@@ -1,7 +1,7 @@
 /* Sakina (سكينة) — main app logic. Arabic-only, RTL, offline-first PWA. */
 import { PrayerTimes, Coordinates, CalculationMethod, Qibla } from "./adhan/Adhan.js";
 
-const APP_VERSION = "1.2.0";
+const APP_VERSION = "1.3.0";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const LS = {
@@ -20,13 +20,20 @@ const toast = (msg, ms = 3500) => {
   const t = $("#toast"); t.textContent = msg; t.classList.add("show");
   clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), ms);
 };
+/* a toast must never follow the user to another screen */
+const hideToast = () => {
+  const t = $("#toast");
+  if (!t) return;
+  clearTimeout(t._h);
+  t.classList.remove("show");
+};
 const vibrate = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch {} };
 const ornate = (s) => s.replace(/\{/g, "﴿").replace(/\}/g, "﴾");
 
 /* ---------------- state ---------------- */
 let AZKAR = null, QURAN = null;
 const settings = Object.assign(
-  { theme: "auto", fontSize: "medium", remMorning: "05:30", remEvening: "16:30", city: "30.0444,31.2357", cityName: "القاهرة، مصر" },
+  { theme: "auto", fontSize: "medium", remMorning: "05:30", remEvening: "16:30", city: "30.0444,31.2357", cityName: "القاهرة، مصر", method: "Egyptian" },
   LS.get("settings", {})
 );
 let favorites = new Set(LS.get("favorites", []));
@@ -58,7 +65,25 @@ function applyTheme() {
     t = h >= 5 && h < 11 ? "dawn" : h >= 11 && h < 17 ? "light" : h >= 17 && h < 21 ? "evening" : "dark";
   }
   document.documentElement.dataset.theme = t;
+  updateThemeBtn();
 }
+/* header quick toggle: light <-> dark (persisted; overrides "auto") */
+const ICON_MOON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
+const ICON_SUN = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>`;
+function updateThemeBtn() {
+  const b = $("#btn-theme");
+  if (!b) return;
+  const dark = document.documentElement.dataset.theme === "dark";
+  b.innerHTML = dark ? ICON_SUN : ICON_MOON;
+  b.setAttribute("aria-label", dark ? "تبديل إلى السمة الفاتحة" : "تبديل إلى السمة الداكنة");
+}
+$("#btn-theme").addEventListener("click", () => {
+  settings.theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  LS.set("settings", settings);
+  $("#set-theme").value = settings.theme;
+  applyTheme();
+  toast(settings.theme === "dark" ? "السمة الداكنة" : "السمة الفاتحة");
+});
 function applyFontSize() {
   document.documentElement.dataset.fs = settings.fontSize;
   $$("#set-fontsize .chip").forEach((b) => b.classList.toggle("active", b.dataset.fs === settings.fontSize));
@@ -83,6 +108,7 @@ function hijriDate() {
 const NAV_VIEWS = ["home", "categories", "tasbih", "quran", "prayer"];
 let currentView = "home";
 function showView(name, push = true) {
+  hideToast(); // never carry a toast onto another screen
   $$(".view").forEach((v) => v.classList.remove("active"));
   const el = $("#view-" + name);
   if (el) el.classList.add("active");
@@ -97,6 +123,7 @@ function showView(name, push = true) {
   if (name === "prayer") renderPrayer();
   if (name === "favorites") renderFavorites();
   if (name === "tasbih") renderTasbih();
+  if (name === "kunuz") renderKunuz();
   if (name === "home") renderHome();
 }
 /* Back button: return to the previous screen inside the app.
@@ -119,15 +146,29 @@ $("#btn-exit-confirm").addEventListener("click", () => {
   hideExitDua();
   history.back();
 });
-/* Dua splash on open: auto-hide after a few seconds, or tap to continue */
-function hideDuaSplash() { const s = $("#dua-splash"); if (s) s.classList.add("hidden"); }
+/* Dua splash on open: shown ONCE ever (localStorage flag), then never again */
+function hideDuaSplash() {
+  const s = $("#dua-splash");
+  if (s) s.classList.add("hidden");
+  LS.set("splash:seen", true);
+}
 $("#dua-splash").addEventListener("click", hideDuaSplash);
-setTimeout(hideDuaSplash, 3500);
+if (LS.get("splash:seen", false)) hideDuaSplash();
+else setTimeout(hideDuaSplash, 3500);
 /* Guard entry so the first Back press fires popstate instead of exiting */
 try { history.pushState({ view: "home" }, ""); } catch {}
 document.addEventListener("click", (e) => {
   const g = e.target.closest("[data-goto]");
-  if (g) { showView(g.dataset.goto); return; }
+  if (g) {
+    /* "الصلاة على النبي" tile: open the tasbih with salawat pre-selected */
+    if (g.dataset.dhikr === "salawat") {
+      T = getTasbih();
+      T.dhikr = "اللَّهُمَّ صَلِّ عَلَى مُحَمَّدٍ";
+      T.count = 0; T.cycles = 0;
+      saveTasbih(T);
+    }
+    showView(g.dataset.goto); return;
+  }
   const c = e.target.closest("[data-open-cat]");
   if (c) { openCategory(c.dataset.openCat); return; }
 });
@@ -145,6 +186,17 @@ function markItemDone(catId, itemId) {
   if (!p[catId]) p[catId] = [];
   if (!p[catId].includes(itemId)) p[catId].push(itemId);
   saveProgress(p);
+  logActivity(catId, p[catId].length);
+}
+/* 7-day activity log: { "YYYY-MM-DD": { morning: n, evening: n } } */
+function logActivity(catId, doneCount) {
+  const a = LS.get("activity", {});
+  const d = todayKey();
+  a[d] = a[d] || {};
+  a[d][catId] = doneCount;
+  const cutoff = new Date(Date.now() - 8 * 864e5).toISOString().slice(0, 10);
+  for (const k of Object.keys(a)) if (k < cutoff) delete a[k];
+  LS.set("activity", a);
 }
 function progressPct(catId) {
   const c = catById(catId); if (!c) return 0;
@@ -182,16 +234,74 @@ function renderHome() {
   }
   const t = LS.get("tasbih", {});
   $("#tasbih-today-home").textContent = "تسبيح اليوم: " + (t.date === todayKey() ? (t.today || 0) : 0);
+  renderWeekStrip();
   renderPrayerHero();
 }
-function renderPrayerHero() {
+function renderWeekStrip() {
+  const wrap = $("#week-strip");
+  if (!wrap) return;
+  const a = LS.get("activity", {});
+  const p = getProgress();
+  const today = todayKey();
+  /* seed today (display-only) from the current progress */
+  const todayRec = Object.assign({}, a[today] || {});
+  for (const id of ["morning", "evening"]) {
+    const done = (p[id] || []).length;
+    if (done && !todayRec[id]) todayRec[id] = done;
+  }
+  const totalM = catById("morning").items.length, totalE = catById("evening").items.length;
+  const dayFmt = new Intl.DateTimeFormat("ar-EG", { weekday: "narrow" });
+  let html = "";
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(Date.now() - i * 864e5);
+    const key = d.toISOString().slice(0, 10);
+    const rec = i === 0 ? todayRec : (a[key] || {});
+    const m = rec.morning || 0, e = rec.evening || 0;
+    const cls = (n, tot) => n >= tot ? "done" : n > 0 ? "part" : "";
+    html += `<div class="week-day${i === 0 ? " today" : ""}">
+      <div class="d">${i === 0 ? "اليوم" : dayFmt.format(d)}</div>
+      <div class="dots"><span class="dot ${cls(m, totalM)}" title="أذكار الصباح"></span><span class="dot ${cls(e, totalE)}" title="أذكار المساء"></span></div>
+    </div>`;
+  }
+  wrap.innerHTML = html;
+}
+function renderPrayerHero() { updateNextPrayerUI(); }
+
+/* Next prayer, done right: adhan.js nextPrayer() returns "none" after
+   Isha, so we scan today's prayers and fall back to tomorrow's Fajr. */
+const PRAYER_NAMES = { fajr: "الفجر", sunrise: "الشروق", dhuhr: "الظهر", asr: "العصر", maghrib: "المغرب", isha: "العشاء" };
+const PRAYER_ORDER = ["fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha"];
+function getNextPrayer(now = new Date()) {
+  const pt = computePrayerTimes(now);
+  for (const key of PRAYER_ORDER) {
+    const t = pt.timeForPrayer(key);
+    if (t && t > now) return { key, time: t, tomorrow: false };
+  }
+  const tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const pt2 = computePrayerTimes(tomorrow);
+  return { key: "fajr", time: pt2.timeForPrayer("fajr"), tomorrow: true };
+}
+function fmtCountdown(diff) {
+  const h = Math.floor(diff / 36e5), m = Math.floor((diff % 36e5) / 6e4), s = Math.floor((diff % 6e4) / 1e3);
+  return String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+}
+function updateNextPrayerUI() {
   try {
-    const pt = computePrayerTimes();
-    if (!pt) { $("#hero-prayer").textContent = ""; return; }
-    const next = pt.nextPrayer();
-    const names = { fajr: "الفجر", sunrise: "الشروق", dhuhr: "الظهر", asr: "العصر", maghrib: "المغرب", isha: "العشاء" };
-    $("#hero-prayer").textContent = "الصلاة القادمة: " + (names[next] || next) + " " + fmtTime(pt.timeForPrayer(next));
-  } catch { $("#hero-prayer").textContent = ""; }
+    const now = new Date();
+    const { key, time, tomorrow } = getNextPrayer(now);
+    const diff = Math.max(0, time - now);
+    const label = "الصلاة القادمة: " + PRAYER_NAMES[key] + (tomorrow ? " (غدًا)" : "");
+    const inTxt = "متبقّي " + (diff >= 36e5 ? Math.floor(diff / 36e5) + " ساعة و " : "") + Math.floor((diff % 36e5) / 6e4) + " دقيقة";
+    const hero = $("#hero-prayer");
+    if (hero) hero.textContent = label + " " + fmtTime(time);
+    const nm = $("#next-prayer-name");
+    if (nm) nm.textContent = label;
+    const cdEl = $("#next-prayer-countdown");
+    if (cdEl) cdEl.textContent = fmtCountdown(diff);
+    const inEl = $("#next-prayer-in");
+    if (inEl) inEl.textContent = inTxt;
+  } catch { /* keep the previous text */ }
 }
 
 /* dhikr of the moment */
@@ -204,6 +314,15 @@ function renderDhikrNow() {
   $("#dhikr-now-note").textContent = found.item.ref || "";
 }
 $("#btn-dhikr-now-new").addEventListener("click", renderDhikrNow);
+/* rotate the "ذكر الآن" card automatically while on Home */
+setInterval(() => { if (currentView === "home") renderDhikrNow(); }, 45000);
+
+/* home search box: jump to the categories search */
+$("#home-search").addEventListener("focus", () => {
+  showView("categories");
+  const s = $("#search-input");
+  if (s) s.focus();
+});
 
 /* ---------------- categories & search ---------------- */
 const GROUP_TITLES = { morning: "الصباح والمساء", evening: "الصباح والمساء", sleep: "الاستيقاظ والنوم", mosque: "الصلاة والمسجد", home: "البيت والطعام والسفر", food: "البيت والطعام والسفر", travel: "البيت والطعام والسفر", distress: "الهم والكرب والاستخارة", istikhara: "الهم والكرب والاستخارة", other: "أذكار متنوعة" };
@@ -372,6 +491,33 @@ function renderFavorites() {
   }
 }
 
+/* ---------------- kunuz (كنوز — أحاديث صحيحة في فضل الذكر) ---------------- */
+let KUNUZ = null;
+async function loadKunuz() {
+  if (!KUNUZ) KUNUZ = await (await fetch("./js/data/kunuz.json")).json();
+  return KUNUZ;
+}
+function renderKunuz() {
+  loadKunuz().then(() => {
+    const wrap = $("#kunuz-list");
+    wrap.innerHTML = "";
+    for (const k of KUNUZ.items) {
+      const d = document.createElement("div");
+      d.className = "kunuz-card";
+      d.innerHTML = `<div class="dhikr-text">${ornate(k.text)}</div>
+        ${k.ref ? `<div class="dhikr-ref">${k.ref}</div>` : ""}
+        <div class="dhikr-meta" style="justify-content:center">
+          <button class="btn ghost small" data-share-kunuz>مشاركة</button>
+        </div>`;
+      d.querySelector("[data-share-kunuz]").addEventListener("click", () =>
+        shareDhikr({ title: "كنوز" }, { text: k.text }));
+      wrap.appendChild(d);
+    }
+  }).catch(() => {
+    $("#kunuz-list").innerHTML = `<div class="empty">تعذر تحميل الكنوز — تحقق من الاتصال.</div>`;
+  });
+}
+
 /* ---------------- tasbih ---------------- */
 const TASBIH_DHIKRS = ["سُبْحَانَ اللهِ", "الْحَمْدُ لِلَّهِ", "اللهُ أَكْبَرُ", "لَا إِلَهَ إِلَّا اللهُ", "أَسْتَغْفِرُ اللهَ", "اللَّهُمَّ صَلِّ عَلَى مُحَمَّدٍ"];
 function getTasbih() {
@@ -473,26 +619,32 @@ async function shareDhikrImage(cat, item) {
 }
 
 /* ---------------- prayer times & qibla ---------------- */
+const METHOD_NAMES = {
+  Egyptian: "الطريقة المصرية",
+  MuslimWorldLeague: "رابطة العالم الإسلامي",
+  UmmAlQura: "أم القرى",
+  Kuwait: "الكويت",
+  NorthAmerica: "أمريكا الشمالية",
+};
 function getCoords() {
   const [lat, lon] = settings.city.split(",").map(Number);
   return { lat, lon };
 }
 function computePrayerTimes(date = new Date()) {
   const { lat, lon } = getCoords();
-  const params = CalculationMethod.Egyptian();
-  return new PrayerTimes(new Coordinates(lat, lon), date, params);
+  const fn = CalculationMethod[settings.method || "Egyptian"] || CalculationMethod.Egyptian;
+  return new PrayerTimes(new Coordinates(lat, lon), date, fn());
 }
 function renderPrayer() {
   try {
     const pt = computePrayerTimes();
+    const { key: nextKey } = getNextPrayer();
     const names = [["الفجر", "fajr"], ["الشروق", "sunrise"], ["الظهر", "dhuhr"], ["العصر", "asr"], ["المغرب", "maghrib"], ["العشاء", "isha"]];
-    const next = pt.nextPrayer();
-    $("#prayer-city").textContent = "المواقيت حسب: " + settings.cityName + " — الطريقة المصرية";
-    $("#next-prayer-name").textContent = "الصلاة القادمة: " + (names.find((n) => n[1] === next)?.[0] || "");
+    $("#prayer-city").textContent = "المواقيت حسب: " + settings.cityName + " — " + (METHOD_NAMES[settings.method || "Egyptian"] || "الطريقة المصرية");
     const box = $("#prayer-times"); box.innerHTML = "";
     for (const [ar, key] of names) {
       const row = document.createElement("div");
-      row.className = "prayer-row" + (key === next ? " next" : "");
+      row.className = "prayer-row" + (key === nextKey ? " next" : "");
       row.innerHTML = `<b>${ar}</b><span>${fmtTime(pt[key])}</span>`;
       box.appendChild(row);
     }
@@ -502,6 +654,7 @@ function renderPrayer() {
     const dist = haversineKm(lat, lon, 21.4225, 39.8262);
     $("#qibla-info").textContent = `اتجاه القبلة ${dir}° من الشمال — المسافة إلى مكة ${Math.round(dist)} كم`;
     window.__qiblaDir = dir;
+    updateNextPrayerUI();
   } catch (err) { $("#prayer-times").innerHTML = `<div class="empty">تعذر حساب المواقيت — تحقق من إعدادات الموقع.</div>`; }
 }
 function haversineKm(lat1, lon1, lat2, lon2) {
@@ -509,19 +662,9 @@ function haversineKm(lat1, lon1, lat2, lon2) {
   const a = Math.sin(dLa / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLo / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(a));
 }
-setInterval(() => {
-  try {
-    const pt = computePrayerTimes();
-    const next = pt.nextPrayer();
-    const diff = pt.timeForPrayer(next) - new Date();
-    if (diff < 0) return;
-    const h = Math.floor(diff / 36e5), m = Math.floor((diff % 36e5) / 6e4), s = Math.floor((diff % 6e4) / 1e3);
-    const el = $("#next-prayer-countdown");
-    if (el) el.textContent = String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
-    const el2 = $("#next-prayer-in");
-    if (el2) el2.textContent = "متبقّي " + (h ? h + " ساعة و " : "") + m + " دقيقة";
-  } catch {}
-}, 1000);
+/* live next-prayer countdown, refreshed every second (rolls over to
+   tomorrow's Fajr after Isha — see getNextPrayer) */
+setInterval(updateNextPrayerUI, 1000);
 
 let compassOn = false;
 function enableCompass() {
@@ -674,18 +817,43 @@ $$("#set-fontsize .chip").forEach((b) => b.addEventListener("click", () => {
 }));
 $("#set-rem-morning").addEventListener("change", (e) => { settings.remMorning = e.target.value; LS.set("settings", settings); });
 $("#set-rem-evening").addEventListener("change", (e) => { settings.remEvening = e.target.value; LS.set("settings", settings); });
+/* city + calculation method: one source of truth, kept in sync between
+   the prayer screen and the settings screen */
+function setCity(value, name) {
+  settings.city = value;
+  settings.cityName = name;
+  LS.set("settings", settings);
+  $("#loc-label").textContent = name;
+  syncPrayerControls();
+  renderPrayer(); renderHome();
+}
+function syncPrayerControls() {
+  for (const id of ["#prayer-city-select", "#set-city"]) {
+    const sel = $(id);
+    if (!sel) continue;
+    const has = [...sel.options].some((o) => o.value === settings.city);
+    sel.value = has ? settings.city : "custom";
+  }
+  const ms = $("#prayer-method-select");
+  if (ms) ms.value = settings.method || "Egyptian";
+}
+$("#prayer-city-select").addEventListener("change", (e) => {
+  if (e.target.value === "custom") { $("#btn-loc").click(); return; }
+  setCity(e.target.value, e.target.selectedOptions[0].textContent);
+});
+$("#prayer-method-select").addEventListener("change", (e) => {
+  settings.method = e.target.value;
+  LS.set("settings", settings);
+  renderPrayer(); renderHome();
+});
 $("#set-city").addEventListener("change", (e) => {
   if (e.target.value === "custom") { $("#btn-loc").click(); return; }
-  settings.city = e.target.value;
-  settings.cityName = e.target.selectedOptions[0].textContent;
-  LS.set("settings", settings);
-  $("#loc-label").textContent = settings.cityName;
-  renderPrayer(); renderHome();
+  setCity(e.target.value, e.target.selectedOptions[0].textContent);
 });
 $("#btn-check-update").addEventListener("click", () => checkForUpdate(true));
 $("#btn-reset-data").addEventListener("click", () => {
   if (!confirm("سيتم مسح المفضلة والتسبيح والتقدم المحفوظ وعلامات التوقف والختمات. متابعة؟")) return;
-  ["favorites", "tasbih", "progress", "quran-bookmark", "settings", "mushaf:stops", "mushaf:khatmas", "mushaf:lastPage"].forEach((k) => localStorage.removeItem("sakina:" + k));
+  ["favorites", "tasbih", "progress", "activity", "quran-bookmark", "settings", "mushaf:stops", "mushaf:khatmas", "mushaf:lastPage", "mushaf:visited", "mushaf:theme", "splash:seen"].forEach((k) => localStorage.removeItem("sakina:" + k));
   location.reload();
 });
 
@@ -938,6 +1106,7 @@ async function renderMushafPage(n, attempt = 0) {
   }
 }
 function openMushaf(page) {
+  LS.set("mushaf:visited", true);
   MUSHAF.current = page || LS.get("mushaf:lastPage", 1) || 1;
   showView("mushaf");
   if (!MUSHAF.hintShown) {
@@ -979,6 +1148,18 @@ async function openMushafForAyah(s, a) {
   });
 })();
 $("#mushaf-back").addEventListener("click", () => showView("quran"));
+$("#mushaf-prev").addEventListener("click", () => renderMushafPage(MUSHAF.current - 1));
+$("#mushaf-next").addEventListener("click", () => renderMushafPage(MUSHAF.current + 1));
+/* mushaf paper theme (light paper / sepia / dark) — persisted */
+function applyMushafTheme() {
+  const t = LS.get("mushaf:theme", "paper");
+  document.documentElement.dataset.mushaf = t;
+  $$("#mushaf-theme-pick .chip").forEach((b) => b.classList.toggle("active", b.dataset.mt === t));
+}
+$$("#mushaf-theme-pick .chip").forEach((b) => b.addEventListener("click", () => {
+  LS.set("mushaf:theme", b.dataset.mt);
+  applyMushafTheme();
+}));
 $("#mushaf-title-btn").addEventListener("click", () => {
   const p = $("#mushaf-jump-panel");
   p.classList.toggle("hidden");
@@ -1019,9 +1200,11 @@ $("#mushaf-jump-go").addEventListener("click", () => {
   $("#mushaf-jump-panel").classList.add("hidden");
   renderMushafPage(target);
 });
-/* resume banner (Quran screen card + home tile) */
+/* resume banner (Quran screen card + home tile) — only when the user
+   has actually opened a mushaf page in this app (sakina:mushaf:visited) */
 function updateMushafResume() {
-  const last = LS.get("mushaf:lastPage", 0);
+  const visited = LS.get("mushaf:visited", false);
+  const last = visited ? LS.get("mushaf:lastPage", 0) : 0;
   const home = $("#mushaf-resume-home");
   if (home) home.textContent = last ? "أكمل من صفحة " + last.toLocaleString("ar-EG") : "٦٠٤ صفحة بألوان التجويد";
   const box = $("#mushaf-resume");
@@ -1165,13 +1348,14 @@ $("#khatma-back").addEventListener("click", () => openMushaf());
 
 /* ---------------- init ---------------- */
 async function init() {
-  applyTheme(); applyFontSize();
+  applyTheme(); applyFontSize(); applyMushafTheme(); syncPrayerControls();
   $("#set-theme").value = settings.theme;
   $("#set-rem-morning").value = settings.remMorning;
   $("#set-rem-evening").value = settings.remEvening;
   $("#loc-label").textContent = settings.cityName;
   $("#set-city").value = settings.city;
   renderNotifState();
+  updateNextPrayerUI();
   try {
     await loadData();
     renderCategories();
@@ -1180,7 +1364,7 @@ async function init() {
     renderTasbih();
     updateMushafResume();
     checkForUpdate(false);
-    setInterval(() => { applyTheme(); renderHome(); }, 60000);
+    setInterval(() => { applyTheme(); renderHome(); if (currentView === "prayer") renderPrayer(); }, 60000);
   } catch (err) {
     document.body.innerHTML = `<div style="padding:40px 20px;text-align:center;font-family:sans-serif">
       <h2>تعذر تحميل بيانات الأذكار</h2><p>تحقق من الاتصال وأعد فتح التطبيق.</p></div>`;
