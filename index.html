@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="سكينة">
-<link rel="stylesheet" href="./css/style.css?v=1.4.0">
+<link rel="stylesheet" href="./css/style.css?v=1.5.0">
 </head>
 <body>
 <div id="app">
@@ -236,6 +236,7 @@
       <button class="mc-btn" id="mushaf-title-btn" title="انتقال لصفحة أو سورة أو جزء">انتقال</button>
       <button class="mc-btn" id="mushaf-add-stop">علامة توقف</button>
       <button class="mc-btn" id="mushaf-tafsir-btn">التفسير</button>
+      <button class="mc-btn" id="mushaf-recit-btn">تلاوة</button>
       <button class="mc-btn" id="mushaf-theme-cycle">لون الصفحة</button>
     </div>
     <div class="mushaf-jump-panel hidden" id="mushaf-jump-panel">
@@ -264,6 +265,11 @@
         <button class="mc-btn" id="mushaf-tafsir-close" aria-label="إغلاق">✕</button>
       </div>
       <div class="mushaf-tafsir-body" id="mushaf-tafsir-body"></div>
+    </div>
+    <div class="mushaf-player hidden" id="mushaf-recit-player">
+      <span class="mushaf-recit-label" id="mushaf-recit-label">—</span>
+      <button class="mc-btn" id="mushaf-recit-pause">إيقاف مؤقت</button>
+      <button class="mc-btn" id="mushaf-recit-stop">إيقاف</button>
     </div>
     <div class="mushaf-head">
       <span id="mushaf-head-surah">—</span>
@@ -512,6 +518,6 @@
 
 <div id="toast"></div>
 
-<script type="module" src="./js/app.js?v=1.4.0"></script>
+<script type="module" src="./js/app.js?v=1.5.0"></script>
 </body>
 </html>

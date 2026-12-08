@@ -5,7 +5,7 @@
    IMPORTANT: bump CACHE_NAME on EVERY release. The byte change in this
    file is what makes the browser install the new worker; without it the
    old worker keeps serving the old cached shell forever. */
-const CACHE_NAME = "sakina-v1.4.0";
+const CACHE_NAME = "sakina-v1.5.0";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -14,9 +14,9 @@ const APP_SHELL = [
      index.html) so a fresh HTML can never run with a stale cached
      script — that mixed shell was the real next-prayer bug on the
      phone. The precache keys must match the page's URLs exactly.
-     v1.3.3: bumped to ?v=1.3.3. */
-  "./css/style.css?v=1.4.0",
-  "./js/app.js?v=1.4.0",
+     v1.5.0: bumped to ?v=1.5.0. */
+  "./css/style.css?v=1.5.0",
+  "./js/app.js?v=1.5.0",
   "./js/data/azkar.json",
   "./js/data/quran.json",
   "./js/data/mushaf-index.json",
@@ -112,6 +112,29 @@ self.addEventListener("fetch", (event) => {
         if (cached) return cached;
         return fetch(req).then((res) => {
           if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+          }
+          return res;
+        });
+      })
+    );
+  }
+  // v1.5.0: recitation audio (cross-origin) — cache-first so ayahs the
+  // user already played work offline. Cache ONLY played ayahs: the
+  // full Quran at 128kbps is 700+ MB, so audio is never precached.
+  // Range requests pass through to the network (a cached full file
+  // must never answer a 206 request). Opaque responses are cached too:
+  // <audio> fetches no-cors, so res.ok is false even on success.
+  const isRecitAudio =
+    (url.hostname === "cdn.islamic.network" && url.pathname.startsWith("/quran/audio/")) ||
+    (url.hostname === "everyayah.com" && url.pathname.startsWith("/data/Alafasy_128kbps/"));
+  if (isRecitAudio && !req.headers.get("range")) {
+    event.respondWith(
+      caches.match(req).then((cached) => {
+        if (cached) return cached;
+        return fetch(req).then((res) => {
+          if (res && (res.ok || res.type === "opaque")) {
             const copy = res.clone();
             caches.open(CACHE_NAME).then((c) => c.put(req, copy));
           }
