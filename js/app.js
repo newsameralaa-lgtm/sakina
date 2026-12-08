@@ -1,7 +1,7 @@
 /* Sakina (سكينة) — main app logic. Arabic-only, RTL, offline-first PWA. */
 import { PrayerTimes, Coordinates, CalculationMethod, Qibla } from "./adhan/Adhan.js";
 
-const APP_VERSION = "1.5.0";
+const APP_VERSION = "1.5.1";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const LS = {
@@ -1370,6 +1370,11 @@ function showMushafControls() {
   if (!bar) return;
   bar.classList.add("show");
   clearTimeout(mushafControlsTimer);
+  // v1.5.1: never auto-hide while the jump panel is open — the 4s timer
+  // used to close the panel mid-typing, so "الانتقال" looked broken
+  // (same bug the tafsir sheet already had fixed in v1.4.0).
+  const p = $("#mushaf-jump-panel");
+  if (p && !p.classList.contains("hidden")) return;
   mushafControlsTimer = setTimeout(hideMushafControls, 4000);
 }
 function hideMushafControls() {
@@ -1488,7 +1493,15 @@ $("#mushaf-title-btn").addEventListener("click", () => {
   const p = $("#mushaf-jump-panel");
   closeMushafTafsir(); // v1.4.0: jump panel and tafsir sheet are mutually exclusive
   p.classList.toggle("hidden");
-  if (!p.classList.contains("hidden")) { populateMushafJump(); showMushafControls(); }
+  if (!p.classList.contains("hidden")) {
+    populateMushafJump();
+    showMushafControls(); // keeps the bar visible; the timer is suppressed while the panel is open (see showMushafControls)
+    clearTimeout(mushafControlsTimer); // v1.5.1: stay open while typing — no 4s auto-hide (same fix as the tafsir sheet)
+    const pg = $("#mushaf-jump-page");
+    if (pg) { pg.focus(); pg.select(); }
+  } else {
+    showMushafControls(); // panel closed: re-arm the 4s auto-hide
+  }
 });
 /* v1.4.0: Tafsir al-Muyassar for the current mushaf page.
    Data: js/data/tafsir-muyassar.json — trimmed from
